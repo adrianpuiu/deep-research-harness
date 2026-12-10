@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useChat, type ChatItem } from "@/hooks/useChat";
+import type { ChatItem, UseChatResult } from "@/hooks/useChat";
 import { Badge } from "@/components/ui/badge";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
@@ -48,17 +48,24 @@ function ChatRow({ item }: { item: ChatItem }) {
   );
 }
 
+/** The chat state slices ChatPanel renders; App owns the useChat hook. */
+export interface ChatPanelProps {
+  messages: ChatItem[];
+  status: UseChatResult["status"];
+  streaming: UseChatResult["streaming"];
+  send: UseChatResult["send"];
+}
+
 /**
  * ChatPanel — left pane of the app shell.
  *
- * Presentation only: `useChat` owns the state machine (streaming, markers,
- * memory files); this component renders the transcript through the chat
- * primitives and routes the composer. The input doubles as the steer field
- * while a run streams — `send` routes to `/api/steer` then, and a Badge on
- * the send button says so.
+ * Presentation only: App owns the `useChat` state machine (streaming,
+ * markers, memory files); this component renders the transcript through the
+ * chat primitives and routes the composer. The input doubles as the steer
+ * field while a run streams — `send` routes to `/api/steer` then, and a Badge
+ * on the send button says so.
  */
-export default function ChatPanel() {
-  const { messages, status, streaming, send } = useChat();
+export default function ChatPanel({ messages, status, streaming, send }: ChatPanelProps) {
   const [draft, setDraft] = useState("");
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>): void {
