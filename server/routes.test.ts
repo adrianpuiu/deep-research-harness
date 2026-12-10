@@ -447,6 +447,94 @@ describe("POST /api/session/reset", () => {
   });
 });
 
+describe("request guard: Host and Origin", () => {
+  it("a non-loopback Host header (DNS rebinding) → 403 on every /api route, agent untouched", async () => {
+    const fake = new FakeRoutesAgent();
+    const app = createApp({ agent: fake, memoryDir: "/tmp" });
+
+    for (const host of [
+      "evil.example:3001",
+      "research.local",
+      "192.168.1.5:3001",
+      "localhost.evil.example:3001",
+      "127.0.0.1.evil.example",
+    ]) {
+      const reset = await request(app).post("/api/session/reset").set("Host", host);
+      expect(reset.status, host).toBe(403);
+      expect(typeof reset.body.error, host).toBe("string");
+      // Reads too: memory files must not be readable through a rebound name.
+      const index = await request(app).get("/api/memory/index").set("Host", host);
+      expect(index.status, host).toBe(403);
+    }
+    expect(fake.resetCount).toBe(0);
+    expect(fake.promptTexts).toEqual([]);
+  });
+
+  it("loopback Host forms pass: localhost, 127.0.0.1, [::1], with or without a port", async () => {
+    const app = createApp({ agent: new FakeRoutesAgent(), memoryDir: "/tmp" });
+
+    for (const host of [
+      "localhost:3001",
+      "localhost:5173", // the Vite dev proxy forwards the browser's Host
+      "127.0.0.1:3001",
+      "[::1]:3001",
+      "localhost",
+      "LOCALHOST:3001",
+    ]) {
+      const res = await request(app).get("/api/health").set("Host", host);
+      expect(res.status, host).toBe(200);
+    }
+  });
+
+  it("a foreign Origin on a state-changing request → 403 (a body-less POST needs no CORS preflight)", async () => {
+    const fake = new FakeRoutesAgent();
+    const app = createApp({ agent: fake, memoryDir: "/tmp" });
+
+    const reset = await request(app)
+      .post("/api/session/reset")
+      .set("Origin", "https://evil.example");
+    expect(reset.status).toBe(403);
+    expect(typeof reset.body.error).toBe("string");
+
+    const chat = await request(app)
+      .post("/api/chat")
+      .set("Origin", "http://evil.example:8080")
+      .send({ message: "run my prompt" });
+    expect(chat.status).toBe(403);
+
+    const steer = await request(app).post("/api/steer").set("Origin", "null").send({ message: "x" });
+    expect(steer.status).toBe(403);
+
+    // Nothing reached the agent.
+    expect(fake.resetCount).toBe(0);
+    expect(fake.promptTexts).toEqual([]);
+    expect(fake.steerCalls).toEqual([]);
+  });
+
+  it("a loopback Origin, or none at all (curl, a proxy), passes on state-changing routes", async () => {
+    const fake = new FakeRoutesAgent();
+    const app = createApp({ agent: fake, memoryDir: "/tmp" });
+
+    for (const origin of [
+      "http://localhost:5173", // dev: the Vite proxy forwards the page's Origin
+      "http://localhost:3001", // production
+      "http://127.0.0.1:3001",
+      "http://[::1]:5173",
+    ]) {
+      const res = await request(app).post("/api/session/reset").set("Origin", origin);
+      expect(res.status, origin).toBe(200);
+      expect(res.body, origin).toEqual({ ok: true });
+    }
+    expect(fake.resetCount).toBe(4);
+  });
+
+  it("a foreign Origin on a GET is left to CORS (the browser already hides the response)", async () => {
+    const app = createApp({ agent: new FakeRoutesAgent(), memoryDir: "/tmp" });
+    const res = await request(app).get("/api/health").set("Origin", "https://evil.example");
+    expect(res.status).toBe(200);
+  });
+});
+
 describe("GET /api/memory/file", () => {
   it("a valid relative path → 200 {path, content}", async () => {
     const dir = await makeMemoryDir();

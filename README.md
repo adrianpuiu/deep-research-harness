@@ -75,6 +75,13 @@ This is a local, single-user tool, and the v1 posture matches that:
 - **Local only.** The server binds on localhost and assumes one user —
   concurrent chat streams share one broadcast hook, and the history palette
   is a single in-process list.
+- **A request guard on `/api` — not authentication.** The API answers only
+  loopback `Host` headers (`localhost`, `127.0.0.1`, `[::1]`) and rejects
+  state-changing requests that carry a foreign `Origin` (a body-less POST
+  needs no CORS preflight, so any page in your browser could otherwise reset
+  the session). That closes DNS rebinding and drive-by writes from other
+  sites. Anything that can speak plain HTTP to the loopback port — including
+  the agent itself — is still trusted.
 
 Treat it like running an agent in your own terminal: fine on your machine,
 not something to expose to a network.

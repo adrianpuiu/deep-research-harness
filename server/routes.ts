@@ -1,4 +1,4 @@
-import express, { type Express } from "express";
+import express, { type Express, type NextFunction, type Request, type Response } from "express";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { SseEvent } from "../shared/sse-events.js";
@@ -31,6 +31,55 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** A loopback Host header: `localhost`, `127.0.0.1`, or `[::1]`, with an optional port. */
+const LOOPBACK_HOST = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i;
+
+/** Is `origin` an http(s) origin on loopback — the app itself, the dev proxy included? */
+function isLoopbackOrigin(origin: string): boolean {
+  try {
+    const { protocol, hostname } = new URL(origin);
+    return (
+      (protocol === "http:" || protocol === "https:") &&
+      (hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]")
+    );
+  } catch {
+    // "null" (sandboxed frame) and malformed origins are not loopback.
+    return false;
+  }
+}
+
+/**
+ * Request guard for `/api` — a local, unauthenticated API needs both halves:
+ *
+ * - **Host:** a page on `evil.example` can rebind that name to 127.0.0.1 and
+ *   then read the API same-origin (DNS rebinding). Only loopback Hosts pass.
+ * - **Origin:** a body-less POST needs no CORS preflight, so any page the
+ *   user visits could otherwise reset the session or start a run. State-
+ *   changing requests with a foreign Origin are rejected; an absent Origin is
+ *   fine (curl, a proxy). Reads are left to CORS, which already hides them.
+ *
+ * This is a browser-side defense, not authentication: anything that can speak
+ * plain HTTP to the loopback port is still trusted.
+ */
+function requestGuard(req: Request, res: Response, next: NextFunction): void {
+  const host = req.headers.host;
+  if (host === undefined || !LOOPBACK_HOST.test(host)) {
+    res.status(403).json({ error: "forbidden Host: the API answers loopback only" });
+    return;
+  }
+  const origin = req.headers.origin;
+  if (
+    origin !== undefined &&
+    req.method !== "GET" &&
+    req.method !== "HEAD" &&
+    !isLoopbackOrigin(origin)
+  ) {
+    res.status(403).json({ error: "forbidden Origin for a state-changing request" });
+    return;
+  }
+  next();
+}
+
 /** Is the response stream still writable (the SSE write guard)? */
 function writable(res: { writableEnded: boolean; destroyed: boolean }): boolean {
   return !res.writableEnded && !res.destroyed;
@@ -40,6 +89,8 @@ export function createApp(opts: { agent: AgentRoutes; memoryDir: string }): Expr
   const { agent, memoryDir } = opts;
   const app = express();
 
+  // Before anything else, and before body parsing: a rejected request does no work.
+  app.use("/api", requestGuard);
   app.use(express.json());
 
   /** Chat runs in flight (queued or running); gates /api/steer. */
