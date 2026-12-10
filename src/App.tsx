@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import ChatPanel from "@/components/ChatPanel";
-import HistoryCommand from "@/components/HistoryCommand";
+import type { ProjectEntry } from "@/hooks/useProjects";
 import ReportPanel from "@/components/ReportPanel";
 import {
   AlertDialog,
@@ -21,7 +21,10 @@ import {
 } from "@/components/ui/resizable";
 import { useChat } from "@/hooks/useChat";
 import { useProjects } from "@/hooks/useProjects";
-import type { ProjectEntry } from "@/hooks/useProjects";
+
+// The history palette (cmdk + its dialog) is only needed once it opens. Like
+// the report view, it loads on demand so the main chunk stays lean.
+const HistoryCommand = lazy(() => import("@/components/HistoryCommand"));
 
 /**
  * POST /api/session/reset — true only when the server confirms `{ok:true}`.
@@ -67,6 +70,9 @@ export default function App() {
 
   /** Palette open state — ⌘K / Ctrl-K and the History button set it. */
   const [historyOpen, setHistoryOpen] = useState(false);
+  /** The palette mounts on first open and then stays mounted, so closing it
+   * can hand focus back to the trigger the way a mounted dialog does. */
+  const [paletteMounted, setPaletteMounted] = useState(false);
   /** New-research confirm dialog open state. */
   const [confirmingNew, setConfirmingNew] = useState(false);
   /** A history pick: the slug to show plus the memory-event count at pick
@@ -97,11 +103,17 @@ export default function App() {
   const activeSlug =
     picked !== null && lastProjectEvent < picked.at ? picked.slug : derivedSlug;
 
+  function toggleHistory(): void {
+    setPaletteMounted(true);
+    setHistoryOpen((open) => !open);
+  }
+
   // ⌘K (macOS) / Ctrl-K toggles the history palette.
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent): void {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
+        setPaletteMounted(true);
         setHistoryOpen((open) => !open);
       }
     }
@@ -177,11 +189,7 @@ export default function App() {
               </AlertDialogFooter>
             </AlertDialogContent>
           </AlertDialog>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setHistoryOpen(true)}
-          >
+          <Button variant="outline" size="sm" onClick={toggleHistory}>
             History
           </Button>
           <Button
@@ -209,12 +217,16 @@ export default function App() {
           </ResizablePanel>
         </ResizablePanelGroup>
       </main>
-      <HistoryCommand
-        open={historyOpen}
-        onOpenChange={setHistoryOpen}
-        projects={projects}
-        onPick={handlePick}
-      />
+      {paletteMounted ? (
+        <Suspense fallback={null}>
+          <HistoryCommand
+            open={historyOpen}
+            onOpenChange={setHistoryOpen}
+            projects={projects}
+            onPick={handlePick}
+          />
+        </Suspense>
+      ) : null}
     </div>
   );
 }
