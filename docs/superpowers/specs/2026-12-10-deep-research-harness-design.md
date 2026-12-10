@@ -120,7 +120,10 @@ from Express. One process, one command.
    `agent-home/memory/`** — writes via bash or the write tool both trigger
    it.
 4. **Tool-approval posture (v1: none — deliberate).** Local, single-user,
-   agent confined to `agent-home` cwd; memory guardrails are brain rules.
+   agent's working directory is `agent-home` (nothing sandboxes the
+   tools — they run with the user's privileges and environment);
+   memory guardrails are brain rules; the server binds loopback and
+   guards Host/Origin (final-review fix wave).
    No approval gate in v1. Hardening step (listed in build order): a
    `tool_call` extension hook (SDK `ToolCallEvent` handlers can veto) gating
    `bash`/`write`/`edit` behind an SSE ask + UI buttons.
@@ -210,10 +213,14 @@ Same skeleton as the pi-agent-app template, plus:
   MCP), settings override `defaultTools`.
 - **SSE event schema** (typed, extensible — the A2UI escape hatch):
   - `{type:"text", delta}` — streamed assistant text
-  - `{type:"tool", name, args?, phase?}` / `{type:"tool_end", name}` —
+  - `{type:"tool", name, args?, phase?, summary?, toolCallId?}` /
+    `{type:"tool_end", name, toolCallId?, isError?}` —
     drives live progress markers; **nested tool calls (parentToolCallId)
     are forwarded too** (per-fetch detail inside codemode batches);
-    `args` truncated server-side to 200 chars for display
+    `args` truncated server-side to 200 chars for display, with a
+    server-derived `summary` (query / fetched host / command) that
+    survives truncation; `tool_end` updates the open row (final-review fix
+    wave); `phase` remains reserved and unset in v1
   - `{type:"status", state:"thinking"|"searching"|"reading"|"writing"|"idle"}`
     — inferred from tool names (resolution #3)
   - `{type:"error", message}` / `{type:"done", usage}` — usage
