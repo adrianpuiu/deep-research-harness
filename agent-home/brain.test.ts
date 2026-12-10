@@ -1,0 +1,72 @@
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+// Content contract for the agent-home brain. Every string asserted here must
+// appear verbatim in the authored files — downstream tasks (report panel
+// parser, memory API, history palette) depend on these exact formats.
+const here = import.meta.dirname;
+const read = (rel: string): string => readFileSync(join(here, rel), "utf8");
+
+describe("agent-home content contract", () => {
+  it("AGENTS.md orients to the brain and states the memory rules", () => {
+    const agents = read("AGENTS.md");
+    expect(agents).toContain("brain/brain.md");
+    expect(agents).toContain("memory rules");
+    // Orientation only — the restart-after-edit rule belongs to the README.
+    expect(agents).not.toMatch(/restart/i);
+  });
+
+  it("brain.md names the five research phases exactly", () => {
+    const brain = read("brain/brain.md");
+    expect(brain).toContain("## Phase 1: Clarify & plan");
+    expect(brain).toContain("## Phase 2: Search");
+    expect(brain).toContain("## Phase 3: Read & extract");
+    expect(brain).toContain("## Phase 4: Synthesize");
+    expect(brain).toContain("## Phase 5: Write back");
+  });
+
+  it("brain.md states the citation rule, memory loop, and guardrails", () => {
+    const brain = read("brain/brain.md");
+    expect(brain).toContain("no claims without citations");
+    expect(brain).toContain(
+      "never rewrite AGENTS.md or brain.md without double confirmation",
+    );
+    // Memory loop: read index.json at start, write back before turn end.
+    expect(brain).toContain("memory/index.json");
+    expect(brain).toContain("start of every turn");
+    expect(brain).toContain("write back");
+    expect(brain).toContain("before your turn ends");
+  });
+
+  it("brain.md pins the artifact formats downstream tasks parse", () => {
+    const brain = read("brain/brain.md");
+    // sources.md line format (Task 8 parseSources) and the skip marker
+    expect(brain).toContain("[n] URL — title — note");
+    expect(brain).toContain("⏭");
+    // project artifact paths (memory API, report panel)
+    expect(brain).toContain("memory/projects/<slug>/plan.md");
+    expect(brain).toContain("memory/projects/<slug>/sources.md");
+    expect(brain).toContain("memory/projects/<slug>/notes.md");
+    expect(brain).toContain("memory/projects/<slug>/report.md");
+    // notes.md line format and synthesis conventions
+    expect(brain).toContain("[n] quote/paraphrase — the claim it supports");
+    expect(brain).toContain("⚠ conflicting");
+    // phase behaviors: search cap, codemode batching, end-the-turn questions
+    expect(brain).toContain("~15");
+    expect(brain).toContain("codemode");
+    expect(brain).toContain("end the turn");
+  });
+
+  it("web-research skill covers query patterns and source-quality heuristics", () => {
+    const skill = read("skills/web-research/SKILL.md");
+    expect(skill).toContain("Query patterns");
+    expect(skill).toContain("Source-quality heuristics");
+    expect(skill).toContain("[n] URL — title — note");
+  });
+
+  it("memory seeds parse to empty structures", () => {
+    expect(JSON.parse(read("memory/index.json"))).toEqual([]);
+    expect(JSON.parse(read("memory/facts.json"))).toEqual({});
+  });
+});
