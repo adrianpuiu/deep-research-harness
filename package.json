@@ -12,7 +12,7 @@
     "dev:server": "tsx watch server/index.ts",
     "dev:client": "vite",
     "build": "tsc --noEmit -p tsconfig.client.json && vite build",
-    "start": "tsx server/index.ts",
+    "start": "NODE_ENV=production tsx server/index.ts",
     "test": "vitest run"
   },
   "dependencies": {
