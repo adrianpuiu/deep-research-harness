@@ -1,9 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import ReportView from "@/components/ReportView";
 import SourcesTable from "@/components/SourcesTable";
 import { parseSources } from "@/lib/parse-sources";
+
+// The react-markdown tree is the heaviest slice of the client bundle; the
+// Report tab loads it on demand so the main chunk stays lean.
+const ReportView = lazy(() => import("@/components/ReportView"));
 
 /** The project artifacts this panel renders, one per tab. */
 const ARTIFACTS = ["plan", "sources", "notes", "report"] as const;
@@ -182,11 +185,13 @@ export default function ReportPanel({ activeSlug, memoryFiles }: ReportPanelProp
           {artifacts.report === null ? (
             <EmptyNote>Report not written yet.</EmptyNote>
           ) : (
-            <ReportView
-              markdown={artifacts.report}
-              citations={citations}
-              onCitation={handleCitation}
-            />
+            <Suspense fallback={<EmptyNote>Loading report…</EmptyNote>}>
+              <ReportView
+                markdown={artifacts.report}
+                citations={citations}
+                onCitation={handleCitation}
+              />
+            </Suspense>
           )}
         </TabsContent>
       </Tabs>

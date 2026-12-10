@@ -81,7 +81,11 @@ export function createApp(opts: { agent: AgentRoutes; memoryDir: string }): Expr
     activeChatRuns++;
     agent
       .prompt(message, writeEvent)
-      .catch(() => undefined) // ResearchAgent.prompt never rejects; defensive end-of-stream
+      .catch((error) => {
+        // ResearchAgent.prompt never rejects; this defensive path ends the
+        // stream — it must be observable, not silent.
+        console.error("[chat] prompt rejected:", errorMessage(error));
+      })
       .finally(() => {
         activeChatRuns--;
         if (writable(res)) res.end();
@@ -143,6 +147,9 @@ export function createApp(opts: { agent: AgentRoutes; memoryDir: string }): Expr
       (content) => res.json({ path: rel, content }),
       (error) => {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") res.status(404).json({ error: "not found" });
+        // A directory path (path=.) reads as EISDIR: a client-fixable request, not a 500.
+        else if ((error as NodeJS.ErrnoException).code === "EISDIR")
+          res.status(400).json({ error: "path is a directory" });
         else res.status(500).json({ error: errorMessage(error) });
       },
     );

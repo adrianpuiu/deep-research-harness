@@ -130,8 +130,10 @@ export class ResearchAgent {
     const safeSend = (event: SseEvent): void => {
       try {
         send(event);
-      } catch {
-        // Swallow: the route layer owns stream lifecycle (Task 5).
+      } catch (error) {
+        // Swallow: the route layer owns stream lifecycle (Task 5). A dead
+        // SSE stream must not kill the run — but it stays visible.
+        console.warn("[agent] send failed (stream dead?), continuing run:", errorMessage(error));
       }
     };
     try {

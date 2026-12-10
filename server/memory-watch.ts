@@ -17,8 +17,9 @@ import path from "node:path";
  * - The returned function unsubscribes (closes the watcher, clears pending
  *   timers) and is idempotent.
  *
- * fs.watch errors (memory dir removed, platform quirks) stop the watcher
- * quietly — an unhandled 'error' event would crash the server.
+ * fs.watch errors (memory dir removed, platform quirks) stop the watcher —
+ * logged with a warning, since an unhandled 'error' event would crash the
+ * server and silent degradation hides real problems.
  */
 
 /** Debounce window in ms; repeated events for one file collapse into one callback. */
@@ -47,11 +48,16 @@ export function watchMemory(memoryDir: string, cb: (relFile: string) => void): (
     });
   } catch {
     // The memory dir does not exist (yet): nothing to watch. The app creates
-    // it at scaffold time, so no auto-retry is needed.
+    // it at scaffold time, so no auto-retry is needed — but silent degradation
+    // stays observable.
+    console.warn(`[memory-watch] directory not found, not watching: ${memoryDir}`);
     return () => {};
   }
 
-  watcher.on("error", () => {
+  watcher.on("error", (error) => {
+    // The watcher is dead (memory dir removed, platform quirk): events stop
+    // silently — say so before stopping.
+    console.warn("[memory-watch] watch failed permanently, stopping:", error);
     stop();
   });
 

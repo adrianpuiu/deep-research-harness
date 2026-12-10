@@ -481,6 +481,16 @@ describe("GET /api/memory/file", () => {
     expect(typeof res.body.error).toBe("string");
   });
 
+  it("a directory path (path=.) → 400 {error}, not a 500 EISDIR", async () => {
+    const dir = await makeMemoryDir();
+    const app = createApp({ agent: new FakeRoutesAgent(), memoryDir: dir });
+
+    const res = await request(app).get("/api/memory/file").query({ path: "." });
+
+    expect(res.status).toBe(400);
+    expect(typeof res.body.error).toBe("string");
+  });
+
   it("a missing file → 404 {error}", async () => {
     const dir = await makeMemoryDir();
     const app = createApp({ agent: new FakeRoutesAgent(), memoryDir: dir });
