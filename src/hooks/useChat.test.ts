@@ -218,6 +218,105 @@ describe("useChat", () => {
     });
   });
 
+  it("a send after a steer 409 routes back to /api/chat (routing agrees with the reported state)", async () => {
+    const stream = pendingStream();
+    const fetchMock = vi
+      .fn<(input: string, init?: RequestInit) => Promise<Response>>()
+      .mockImplementationOnce(async () => stream.response)
+      .mockImplementationOnce(async () =>
+        jsonResponse({ ok: false, error: "no active run" }, 409),
+      )
+      .mockImplementationOnce(async () =>
+        sseStream([
+          { type: "text", delta: "Fresh answer" },
+          { type: "done", usage },
+        ]),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { result } = renderHook(() => useChat());
+    let first!: Promise<void>;
+    act(() => {
+      // Not awaited: the run stays open, so the hook is streaming.
+      first = result.current.send("Research topic X");
+    });
+    await act(async () => {
+      await result.current.send("go deeper on Y"); // 409: run gone server-side
+    });
+
+    // The hook reports streaming === false, so this send must start a fresh
+    // chat run, not collect another 409 against the dead run.
+    await act(async () => {
+      await result.current.send("A new question");
+    });
+
+    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
+      "/api/chat",
+      "/api/steer",
+      "/api/chat",
+    ]);
+    expect(fetchMock.mock.calls[2]).toEqual([
+      "/api/chat",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: "A new question" }),
+      },
+    ]);
+    // The fresh run completed: done cleared the streaming flag.
+    expect(result.current.streaming).toBe(false);
+
+    stream.end();
+    await act(async () => {
+      await first;
+    });
+  });
+
+  it("a steer network failure appends a marker without ending the run", async () => {
+    const stream = pendingStream();
+    const fetchMock = vi
+      .fn<(input: string, init?: RequestInit) => Promise<Response>>()
+      .mockImplementationOnce(async () => stream.response)
+      .mockImplementationOnce(async () => {
+        throw new Error("network down");
+      })
+      .mockImplementationOnce(async () => jsonResponse({ ok: true }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { result } = renderHook(() => useChat());
+    let first!: Promise<void>;
+    act(() => {
+      first = result.current.send("Research topic X");
+    });
+    await act(async () => {
+      await result.current.send("go deeper on Y"); // steer POST fails client-side
+    });
+
+    // The steer POST failed, but the run is still live server-side: the
+    // failure surfaces as a marker and the hook keeps streaming.
+    expect(result.current.messages).toContainEqual(
+      expect.objectContaining({ role: "marker", text: "network down" })
+    );
+    expect(result.current.streaming).toBe(true);
+
+    // Still streaming: the next send routes to /api/steer again.
+    await act(async () => {
+      await result.current.send("try steering again");
+    });
+    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
+      "/api/chat",
+      "/api/steer",
+      "/api/steer",
+    ]);
+
+    stream.end();
+    await act(async () => {
+      await first;
+    });
+    // The open run's stream ended without done: the guard unwedges it.
+    expect(result.current.streaming).toBe(false);
+  });
+
   it("a stream that ends without done clears the streaming flag with an error marker", async () => {
     const stream = pendingStream();
     vi.stubGlobal("fetch", vi.fn(async () => stream.response));

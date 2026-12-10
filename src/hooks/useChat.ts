@@ -66,7 +66,8 @@ const initialState: ChatState = {
 type ChatAction =
   | { type: "send"; id: string; text: string }
   | { type: "event"; id: string; event: SseEvent }
-  | { type: "fail"; id: string; message: string };
+  | { type: "fail"; id: string; message: string }
+  | { type: "marker"; id: string; message: string };
 
 function reducer(state: ChatState, action: ChatAction): ChatState {
   switch (action.type) {
@@ -87,6 +88,13 @@ function reducer(state: ChatState, action: ChatAction): ChatState {
         ...state,
         messages: [...state.messages, { id: action.id, role: "marker", text: action.message }],
         streaming: false,
+      };
+    case "marker":
+      // Marker only: the failed POST did not end the run (it is still live
+      // server-side), so `streaming` must not change.
+      return {
+        ...state,
+        messages: [...state.messages, { id: action.id, role: "marker", text: action.message }],
       };
   }
 }
@@ -173,10 +181,16 @@ export function useChat(): UseChatResult {
           body: JSON.stringify({ message: text }),
         });
         if (!response.ok) {
+          // The server has no active run: mirror the reducer's unwedging
+          // (the `fail` action) so routing agrees with the reported
+          // streaming state on the next send.
+          streamingRef.current = false;
           dispatch({ type: "fail", id: id(), message: await responseMessage(response) });
         }
       } catch (error) {
-        dispatch({ type: "fail", id: id(), message: messageOf(error) });
+        // The steer POST itself failed, but the run is still live
+        // server-side: surface the failure without ending the stream.
+        dispatch({ type: "marker", id: id(), message: messageOf(error) });
       }
       return;
     }
