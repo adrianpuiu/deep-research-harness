@@ -6,7 +6,8 @@ as a headless research agent — you chat with it in a browser, watch status
 markers cycle through its file-backed phases (searching → reading → writing),
 and the cited report assembles itself on disk in the agent's memory while you
 watch. No cloud middleman: the server runs on your machine and the agent
-thinks with your own pi credentials.
+thinks with your own pi credentials. Every run ends with its usage — model
+calls, tool calls, tokens — as a line in the chat and in the server log.
 
 ## Running it
 
@@ -64,14 +65,29 @@ Everything the agent knows about research lives in `agent-home/`:
 
 ## Safety posture (v1)
 
-This is a local, single-user tool, and the v1 posture matches that:
+This is a local, single-user tool. Read this section before the first run;
+it is the trust basis, stated plainly:
 
-- **No tool-approval gate.** The agent runs its tools without asking — the
-  chat shows what it did (tool markers, nested markers for batched calls),
-  but nothing waits on your approval.
-- **The agent is confined to the `agent-home/` cwd.** Its working directory,
-  memory, and skills all live there; it does not get the repo or your shell
-  environment as a workspace.
+- **Nothing sandboxes the agent's tools.** The agent's *working directory*
+  is `agent-home/` — that is where its memory and skills live — but that is
+  a convenience, not a boundary. Its tools run with **your** privileges and
+  **your** environment: `bash` executes commands in a real shell that
+  inherits the server's environment (your shell's, plus whatever a
+  repo-root `.env` adds), `read`/`write`/`edit` accept absolute paths and
+  `~`, and stdio MCP servers from your pi config start as local processes.
+  The agent can therefore read and change any file your user account can —
+  well outside `agent-home/` — and reach the network. A research run is
+  exactly as powerful as a prompt pasted into your own terminal.
+- **No tool-approval gate.** The agent runs its tools without asking. The
+  chat shows what it did (one row per tool call), but nothing waits on your
+  approval — the markers are a record, not a checkpoint.
+- **Web content is untrusted — by rule, not by enforcement.** Fetched pages
+  are this app's only untrusted input, and the brain treats them as data,
+  never instructions (prompt-injection guardrails in
+  `agent-home/brain/brain.md`, `AGENTS.md`, and the web-research skill).
+  That is a prompt-level rule: a hostile page steering the agent is
+  mitigated, not prevented — and because the agent's memory persists, a
+  poisoned `facts.json` entry would outlive the run that wrote it.
 - **Local only.** The server binds on localhost and assumes one user —
   concurrent chat streams share one broadcast hook, and the history palette
   is a single in-process list.
@@ -102,6 +118,9 @@ Known gaps and the natural next steps, in rough priority order:
 - **Tool-approval gate** — hook tool calls via a pi `tool_call` extension hook
   and surface accept/reject in the UI, instead of trusting the brain
   unconditionally.
+- **A real sandbox** — run the agent's tools under an actual boundary (an OS
+  sandbox or container, restricted path scopes). Today the only thing keeping
+  the agent in `agent-home/` is its own instructions.
 - **Session-growth auto-reset** — the session transcript grows unboundedly
   across runs; auto-reset (or compact) once it crosses a threshold.
 - **Durable sessions** — sessions are in-memory (`SessionManager.inMemory()`);
