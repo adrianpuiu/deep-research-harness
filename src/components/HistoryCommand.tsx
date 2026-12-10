@@ -25,8 +25,10 @@ export interface HistoryCommandProps {
  *
  * Presentation only: App owns the open state and the resume flow; this
  * component renders the project list (cmdk filters on the input) and reports
- * the pick. Each item keys and matches on the slug; the status, when the
- * brain recorded one, rides along on the right.
+ * the pick. Each item keys on the slug but MATCHES on slug and title — cmdk
+ * filters on `value` alone, so a slug-only value made a project findable by
+ * its slug and invisible by the words a user actually remembers. The status,
+ * when the brain recorded one, rides along on the right.
  */
 export default function HistoryCommand({
   open,
@@ -49,7 +51,7 @@ export default function HistoryCommand({
             {projects.map((project) => (
               <CommandItem
                 key={project.slug}
-                value={project.slug}
+                value={`${project.slug} ${project.title}`}
                 onSelect={() => onPick(project)}
               >
                 <span className="truncate">{project.title}</span>

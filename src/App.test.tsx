@@ -232,6 +232,24 @@ describe("History palette", () => {
     ).toBeDefined();
   });
 
+  it("typing a word of a project's title finds it (the slug is not the only search key)", async () => {
+    const fetchMock = appRouter({
+      index: [[{ slug: "harness-vs-loop", title: "Agent harness vs agent loop: top 3 cited differences" }]],
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<App />);
+
+    fireEvent.click(screen.getByRole("button", { name: "History" }));
+    expect(await screen.findByRole("option", { name: /top 3 cited differences/ })).toBeDefined();
+
+    fireEvent.change(await screen.findByRole("combobox"), { target: { value: "differences" } });
+    expect(await screen.findByRole("option", { name: /top 3 cited differences/ })).toBeDefined();
+
+    // Nothing matches: the empty state, not a stale list.
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "no such project" } });
+    expect(await screen.findByText("No projects found.")).toBeDefined();
+  });
+
   it("a memory event touching index.json reloads the project list", async () => {
     const fetchMock = appRouter({
       index: [[], [{ slug: "fresh-project", title: "Fresh project" }]],
