@@ -35,6 +35,14 @@ const usage: UsageReport = {
   cacheReadTokens: 0,
 };
 
+/** The transcript row `done` appends for the `usage` fixture above. */
+const USAGE_ROW = {
+  id: expect.any(String),
+  role: "marker",
+  kind: "usage",
+  text: "Run finished · 2 model calls · 1 tool call · 10 in · 5 out · 0 cache-read tokens",
+} as const;
+
 /** A fetch Response whose body streams the events as `data: <json>` frames. */
 function sseStream(events: SseEvent[]): Response {
   const text = events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("");
@@ -106,14 +114,51 @@ describe("useChat", () => {
       },
     ]);
 
-    // The user item plus a single assistant item with the appended deltas.
+    // The user item, a single assistant item with the appended deltas, and
+    // the usage row `done` appends.
     expect(result.current.messages).toEqual([
       { id: expect.any(String), role: "user", text: "What is pi?" },
       { id: expect.any(String), role: "assistant", text: "Hello world" },
+      USAGE_ROW,
     ]);
     expect(result.current.status).toBe("thinking");
     expect(result.current.usage).toEqual(usage);
     expect(result.current.streaming).toBe(false);
+  });
+
+  it("done appends a usage row to the transcript, once per run, after the run's last message", async () => {
+    const fetchMock = vi.fn(async () =>
+      sseStream([
+        { type: "status", state: "thinking" },
+        { type: "tool", name: "mcp__exa__web_search_exa", args: '{"query":"pi sdk"}', nested: false },
+        { type: "text", delta: "answer" },
+        { type: "done", usage },
+      ]),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { result } = renderHook(() => useChat());
+    await act(async () => {
+      await result.current.send("first question");
+    });
+    await act(async () => {
+      await result.current.send("second question");
+    });
+
+    // One usage row per finished run, each the transcript's last row of its run.
+    expect(result.current.messages.filter((item) => item.kind === "usage")).toEqual([
+      USAGE_ROW,
+      USAGE_ROW,
+    ]);
+    expect(result.current.messages.at(-1)).toEqual(USAGE_ROW);
+    expect(result.current.messages.at(-2)).toEqual(
+      expect.objectContaining({ role: "assistant", text: "answer" })
+    );
+    // The formatted row carries the same numbers the state keeps.
+    expect(result.current.usage).toEqual(usage);
+    expect(USAGE_ROW.text).toBe(
+      "Run finished · 2 model calls · 1 tool call · 10 in · 5 out · 0 cache-read tokens"
+    );
   });
 
   it("appends marker items for tool events, error messages, and memory files", async () => {
@@ -136,7 +181,10 @@ describe("useChat", () => {
       await result.current.send("go");
     });
 
-    const markers = result.current.messages.filter((item) => item.role === "marker");
+    // Progress/error markers only — the usage row `done` appends is covered above.
+    const markers = result.current.messages.filter(
+      (item) => item.role === "marker" && item.kind === undefined,
+    );
     expect(markers).toHaveLength(4);
     expect(markers[0].text).toContain("Searching");
     expect(markers[0].text).toContain("pi sdk");

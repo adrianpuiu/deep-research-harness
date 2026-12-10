@@ -1,5 +1,6 @@
 import type { AgentSession, PromptOptions } from "@earendil-works/pi-coding-agent";
 import type { SseEvent, UsageReport } from "../shared/sse-events.js";
+import { formatUsageLine } from "../shared/usage-format.js";
 import {
   computeUsage,
   inferStatusFromTool,
@@ -53,6 +54,8 @@ function errorMessage(error: unknown): string {
  * - Every run ends with `status idle` and `done` (the server-computed usage
  *   report) — even when the underlying prompt throws, in which case an
  *   `error` event precedes them and `prompt` still resolves, never rejects.
+ *   The same usage line the client renders is logged here, so a run's cost
+ *   is on the server log even when nobody was watching the stream.
  */
 export class ResearchAgent {
   private readonly sessionFactory: () => Promise<AgentLike>;
@@ -161,6 +164,7 @@ export class ResearchAgent {
     } finally {
       safeSend({ type: "status", state: "idle" });
       safeSend({ type: "done", usage });
+      console.log(`[agent] ${formatUsageLine(usage)}`);
     }
     return usage;
   }

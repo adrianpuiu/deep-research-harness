@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RawSessionEvent, UsageFields } from "./agent-events.js";
 import type { SseEvent } from "../shared/sse-events.js";
 import { ResearchAgent, type AgentLike } from "./agent.js";
@@ -58,8 +58,18 @@ function flushMicrotasks(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
+// Every run logs its usage line. console.log is silenced for this file so the
+// output stays pristine; the first test asserts on the spy.
+beforeEach(() => {
+  vi.spyOn(console, "log").mockImplementation(() => {});
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe("ResearchAgent", () => {
   it("one run: status thinking, text and tool events with inferred statuses, done usage, ends status idle", async () => {
+    const log = vi.mocked(console.log);
     const fake = new FakeAgent();
     let factoryCalls = 0;
     const agent = new ResearchAgent({
@@ -106,6 +116,11 @@ describe("ResearchAgent", () => {
     expect(usage).toEqual({ modelCalls: 1, toolCalls: 2, inputTokens: 1200, outputTokens: 80, cacheReadTokens: 40 });
     expect(factoryCalls).toBe(1);
     expect(fake.promptTexts).toEqual(["How do SSE streams work?"]);
+    // The same usage line the client renders is logged server-side, once per run.
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledWith(
+      "[agent] Run finished · 1 model call · 2 tool calls · 1.2k in · 80 out · 40 cache-read tokens",
+    );
   });
 
   it("queues concurrent prompts: the second run starts only after the first resolves", async () => {

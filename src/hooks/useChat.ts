@@ -1,12 +1,18 @@
 import { useCallback, useReducer, useRef } from "react";
 import type { SseEvent, StatusState, UsageReport } from "../../shared/sse-events.js";
+import { formatUsageLine } from "../../shared/usage-format.js";
 import { streamSse } from "@/lib/sse-client";
 
-/** One rendered chat row: a user/assistant message or a progress marker. */
+/**
+ * One rendered chat row: a user/assistant message or a progress marker.
+ * `kind` tells marker rows apart so each can be styled for what it is —
+ * a run's usage report must not read like another progress line.
+ */
 export interface ChatItem {
   id: string;
   role: "user" | "assistant" | "marker";
   text: string;
+  kind?: "usage";
 }
 
 /** The chat surface consumed by ChatPanel (and, later, the report shell). */
@@ -143,8 +149,22 @@ function applyEvent(state: ChatState, id: string, event: SseEvent): ChatState {
         ...state,
         messages: [...state.messages, { id, role: "marker", text: event.message }],
       };
-    case "done":
-      return { ...state, usage: event.usage, streaming: false };
+    case "done": {
+      // The run's cost stays visible in the transcript: a usage row is
+      // appended after the last message, and the report is kept on state.
+      const usageRow: ChatItem = {
+        id,
+        role: "marker",
+        kind: "usage",
+        text: formatUsageLine(event.usage),
+      };
+      return {
+        ...state,
+        usage: event.usage,
+        streaming: false,
+        messages: [...state.messages, usageRow],
+      };
+    }
     case "memory":
       return { ...state, memoryFiles: [...state.memoryFiles, event.file] };
   }

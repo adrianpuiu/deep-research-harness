@@ -467,6 +467,26 @@ describe("New research", () => {
   });
 });
 
+describe("Usage report", () => {
+  it("a finished run ends with its usage row in the chat", async () => {
+    const fetchMock = appRouter({
+      chat: [sseStream([{ type: "text", delta: "the answer" }, { type: "done", usage }])],
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<App />);
+
+    await sendChat("Research something");
+
+    // The cost of the run is visible in the transcript, after the answer.
+    expect(
+      await screen.findByText(
+        "Run finished · 2 model calls · 1 tool call · 10 in · 5 out · 0 cache-read tokens",
+      ),
+    ).toBeDefined();
+    expect(screen.getByText("the answer")).toBeDefined();
+  });
+});
+
 describe("Reset session", () => {
   it("posts the reset without clearing the chat or the project view", async () => {
     const fetchMock = appRouter({

@@ -14,18 +14,33 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from "@/components/ui/message-scroller";
-import { ChevronRightIcon } from "lucide-react";
+import { ChevronRightIcon, GaugeIcon } from "lucide-react";
+
+/**
+ * How a marker row looks. Markers inherit a muted color from the `Marker`
+ * primitive, which is right for progress — so a row that must not read as
+ * progress (the run's usage report) overrides the color on its own content
+ * and icon, never on the shared primitive.
+ */
+function markerLook(item: ChatItem): { icon: React.ReactNode; contentClassName: string } {
+  switch (item.kind) {
+    case "usage":
+      // The cost line: full strength, with a gauge icon of its own.
+      return { icon: <GaugeIcon />, contentClassName: "text-foreground" };
+    default:
+      return { icon: <ChevronRightIcon />, contentClassName: "" };
+  }
+}
 
 /** One transcript row: user/assistant bubbles, marker lines for progress. */
 function ChatRow({ item }: { item: ChatItem }) {
   if (item.role === "marker") {
+    const look = markerLook(item);
     return (
       <MessageScrollerItem messageId={item.id}>
         <Marker>
-          <MarkerIcon>
-            <ChevronRightIcon />
-          </MarkerIcon>
-          <MarkerContent>{item.text}</MarkerContent>
+          <MarkerIcon className={look.contentClassName}>{look.icon}</MarkerIcon>
+          <MarkerContent className={look.contentClassName}>{item.text}</MarkerContent>
         </Marker>
       </MessageScrollerItem>
     );
