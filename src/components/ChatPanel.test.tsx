@@ -78,3 +78,66 @@ describe("ChatPanel — usage report", () => {
     expect(iconOf(progress)).toBe("lucide-chevron-right");
   });
 });
+
+/** Tool rows in each state the reducer produces. */
+const OPEN_SEARCH: ChatItem = {
+  id: "t1",
+  role: "marker",
+  kind: "tool",
+  text: "Searching: 'pi sdk'",
+  toolName: "mcp__exa__web_search_exa",
+};
+const DONE_READ: ChatItem = {
+  id: "t2",
+  role: "marker",
+  kind: "tool",
+  text: "Reading: example.com ✓",
+  closed: "ok",
+  toolName: "mcp__exa__web_fetch_exa",
+};
+const FAILED_READ: ChatItem = { ...DONE_READ, id: "t3", text: "Reading: example.com ✗", closed: "failed" };
+const INTERRUPTED_READ: ChatItem = { ...DONE_READ, id: "t4", text: "Reading: example.com", closed: "interrupted" };
+
+function renderMarkers(messages: ChatItem[]): void {
+  render(<ChatPanel messages={messages} status="idle" streaming={false} send={noopSend} />);
+}
+
+describe("ChatPanel — progress and error markers", () => {
+  it("styles an error marker as an error (alert icon, destructive text), not as progress", () => {
+    renderMarkers([OPEN_SEARCH, { id: "e1", role: "marker", kind: "error", text: "model exploded" }]);
+
+    const error = markerRow("model exploded");
+    const progress = markerRow("Searching: 'pi sdk'");
+    // (lucide names its icon classes after the glyph: CircleAlertIcon →
+    // `lucide-circle-exclamation-point`.)
+    expect(iconOf(error)).toBe("lucide-circle-exclamation-point");
+    expect(contentClassesOf(error)).toContain("text-destructive");
+    // A tool row carries neither the error icon nor the error color.
+    expect(iconOf(progress)).toBe("lucide-chevron-right");
+    expect(contentClassesOf(progress)).not.toContain("text-destructive");
+  });
+
+  it("tells an in-flight call, a finished one, a failed one and an interrupted one apart", () => {
+    renderMarkers([OPEN_SEARCH, DONE_READ, FAILED_READ, INTERRUPTED_READ]);
+
+    const open = markerRow("Searching: 'pi sdk'");
+    expect(iconOf(open)).toBe("lucide-chevron-right");
+    expect(contentClassesOf(open)).not.toContain("opacity-60");
+
+    // Finished: a check, settled (dimmed), not an error.
+    const done = markerRow("Reading: example.com ✓");
+    expect(iconOf(done)).toBe("lucide-check");
+    expect(contentClassesOf(done)).toContain("opacity-60");
+    expect(contentClassesOf(done)).not.toContain("text-destructive");
+
+    // Failed: an error look — never a plain progress line.
+    const failed = markerRow("Reading: example.com ✗");
+    expect(iconOf(failed)).toBe("lucide-circle-x");
+    expect(contentClassesOf(failed)).toContain("text-destructive");
+
+    // Interrupted by the run ending: settled (dimmed), but no check.
+    const interrupted = markerRow("Reading: example.com");
+    expect(iconOf(interrupted)).not.toBe("lucide-check");
+    expect(contentClassesOf(interrupted)).toContain("opacity-60");
+  });
+});

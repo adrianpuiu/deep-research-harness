@@ -161,14 +161,16 @@ describe("useChat", () => {
     );
   });
 
-  it("appends marker items for tool events, error messages, and memory files", async () => {
+  it("renders one row per tool call: tool_end updates the open row in place instead of appending a twin", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () =>
         sseStream([
-          { type: "tool", name: "mcp__exa__web_search_exa", args: '{"query":"pi sdk"}', nested: false },
-          { type: "tool", name: "bash", args: '{"command":"ls"}', nested: true },
+          { type: "tool", name: "mcp__exa__web_search_exa", args: '{"query":"pi sdk"}', summary: "pi sdk", nested: false },
+          { type: "tool", name: "bash", args: '{"command":"ls"}', summary: "ls", nested: true },
+          // Same order the SDK emits in a batch: both calls open, then both end.
           { type: "tool_end", name: "bash" },
+          { type: "tool_end", name: "mcp__exa__web_search_exa" },
           { type: "error", message: "boom" },
           { type: "memory", file: "projects/p/plan.md" },
           { type: "done", usage },
@@ -181,17 +183,178 @@ describe("useChat", () => {
       await result.current.send("go");
     });
 
-    // Progress/error markers only — the usage row `done` appends is covered above.
-    const markers = result.current.messages.filter(
-      (item) => item.role === "marker" && item.kind === undefined,
-    );
-    expect(markers).toHaveLength(4);
-    expect(markers[0].text).toContain("Searching");
-    expect(markers[0].text).toContain("pi sdk");
-    expect(markers[1].text).toBe("Running: bash");
-    expect(markers[2].text).toBe("Running: bash");
-    expect(markers[3].text).toBe("boom");
+    // Two calls → two rows (the E2E run used to render 60 markers for 30
+    // calls), each closed with a ✓; the error is its own kind of marker.
+    expect(result.current.messages).toEqual([
+      { id: expect.any(String), role: "user", text: "go" },
+      {
+        id: expect.any(String),
+        role: "marker",
+        kind: "tool",
+        text: "Searching: 'pi sdk' ✓",
+        closed: "ok",
+        toolName: "mcp__exa__web_search_exa",
+      },
+      {
+        id: expect.any(String),
+        role: "marker",
+        kind: "tool",
+        text: "Running: bash · ls ✓",
+        closed: "ok",
+        toolName: "bash",
+      },
+      { id: expect.any(String), role: "marker", kind: "error", text: "boom" },
+      USAGE_ROW,
+    ]);
     expect(result.current.memoryFiles).toEqual(["projects/p/plan.md"]);
+  });
+
+  it("pairs tool_end by toolCallId when parallel calls share a tool name", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        sseStream([
+          {
+            type: "tool",
+            name: "mcp__exa__web_search_exa",
+            summary: "first query",
+            toolCallId: "call_1",
+            nested: true,
+          },
+          {
+            type: "tool",
+            name: "mcp__exa__web_search_exa",
+            summary: "second query",
+            toolCallId: "call_2",
+            nested: true,
+          },
+          // Parallel calls end in completion order, not start order.
+          { type: "tool_end", name: "mcp__exa__web_search_exa", toolCallId: "call_2" },
+          { type: "done", usage },
+        ]),
+      ),
+    );
+
+    const { result } = renderHook(() => useChat());
+    await act(async () => {
+      await result.current.send("go");
+    });
+
+    const rows = result.current.messages.filter((item) => item.kind === "tool");
+    // The row that ended is the SECOND call's — its ✓ landed on its own query.
+    // The ✓ landed on the second call's row — by id, not by tool name.
+    expect(rows.map((row) => row.text)).toEqual([
+      "Searching: 'first query'",
+      "Searching: 'second query' ✓",
+    ]);
+    // The first call never ended: `done` closed its row without a ✓.
+    expect(rows[0]).toEqual(expect.objectContaining({ closed: "interrupted" }));
+  });
+
+  it("a tool_end with no open row to end adds nothing (no orphan marker)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        sseStream([
+          { type: "tool_end", name: "bash" },
+          { type: "tool", name: "bash", args: '{"command":"ls"}', summary: "ls", nested: false },
+          { type: "tool_end", name: "bash" },
+          { type: "tool_end", name: "bash" },
+          { type: "done", usage },
+        ]),
+      ),
+    );
+
+    const { result } = renderHook(() => useChat());
+    await act(async () => {
+      await result.current.send("go");
+    });
+
+    // Before the call: ignored. After it closed: a repeated end is ignored too
+    // (the row is not appended to, nor given a second ✓).
+    expect(result.current.messages.filter((item) => item.kind === "tool")).toEqual([
+      expect.objectContaining({ text: "Running: bash · ls ✓", closed: "ok" }),
+    ]);
+  });
+
+  it("a failed tool call closes with ✗ and is flagged, so errors never read as progress", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        sseStream([
+          { type: "tool", name: "mcp__exa__web_fetch_exa", summary: "example.com", nested: true },
+          { type: "tool_end", name: "mcp__exa__web_fetch_exa", isError: true },
+          { type: "done", usage },
+        ]),
+      ),
+    );
+
+    const { result } = renderHook(() => useChat());
+    await act(async () => {
+      await result.current.send("go");
+    });
+
+    expect(result.current.messages.filter((item) => item.kind === "tool")).toEqual([
+      expect.objectContaining({ text: "Reading: example.com ✗", closed: "failed" }),
+    ]);
+  });
+
+  it("done closes tool rows still open (an aborted run) without awarding them a ✓", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        sseStream([
+          { type: "tool", name: "mcp__exa__web_search_exa", summary: "pi sdk", nested: false },
+          { type: "done", usage },
+        ]),
+      ),
+    );
+
+    const { result } = renderHook(() => useChat());
+    await act(async () => {
+      await result.current.send("go");
+    });
+
+    // The row is no longer "in flight", but it never finished: no ✓.
+    expect(result.current.messages.filter((item) => item.kind === "tool")).toEqual([
+      expect.objectContaining({ text: "Searching: 'pi sdk'", closed: "interrupted" }),
+    ]);
+  });
+
+  it("prefers the server's summary, so a truncated (unparseable) args blob loses nothing", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        sseStream([
+          // The E2E shape: args cut mid-string right after the query.
+          {
+            type: "tool",
+            name: "mcp__exa__web_search_exa",
+            args: '{"query":"article explaining the difference between an agent harness and an agent loop in LLM agents","objective":"Find pages that explicitly compare or distingu…',
+            summary: "article explaining the difference between an agent harness and an agent loop in LLM agents",
+            nested: true,
+          },
+          {
+            type: "tool",
+            name: "mcp__exa__web_fetch_exa",
+            args: '{"urls":["https://www.langchain.com/blog/the-anatomy-of-an-agent-harness","https://code.claude.com/docs/en/agent-sdk/agent-loop"],"maxCharacters":200…',
+            summary: "www.langchain.com",
+            nested: true,
+          },
+          { type: "done", usage },
+        ]),
+      ),
+    );
+
+    const { result } = renderHook(() => useChat());
+    await act(async () => {
+      await result.current.send("go");
+    });
+
+    expect(result.current.messages.filter((item) => item.kind === "tool").map((row) => row.text)).toEqual([
+      "Searching: 'article explaining the difference between an agent harness and an agent loop in LLM agents'",
+      "Reading: www.langchain.com",
+    ]);
   });
 
   it("send while streaming POSTs /api/steer instead of /api/chat", async () => {
@@ -255,7 +418,7 @@ describe("useChat", () => {
     });
 
     expect(result.current.messages).toContainEqual(
-      expect.objectContaining({ role: "marker", text: "no active run" })
+      expect.objectContaining({ role: "marker", kind: "error", text: "no active run" })
     );
     // The failed steer unwedges the input for a fresh chat send.
     expect(result.current.streaming).toBe(false);
@@ -343,7 +506,7 @@ describe("useChat", () => {
     // The steer POST failed, but the run is still live server-side: the
     // failure surfaces as a marker and the hook keeps streaming.
     expect(result.current.messages).toContainEqual(
-      expect.objectContaining({ role: "marker", text: "network down" })
+      expect.objectContaining({ role: "marker", kind: "error", text: "network down" })
     );
     expect(result.current.streaming).toBe(true);
 
@@ -377,7 +540,13 @@ describe("useChat", () => {
     });
 
     expect(result.current.streaming).toBe(false);
-    expect(result.current.messages.some((item) => item.role === "marker")).toBe(true);
+    expect(result.current.messages).toContainEqual(
+      expect.objectContaining({
+        role: "marker",
+        kind: "error",
+        text: "stream ended without a done event",
+      })
+    );
   });
 
   it("clear() resets the state to initial, and a later send starts a fresh run", async () => {
@@ -426,20 +595,35 @@ describe("useChat", () => {
 });
 
 describe("describeTool", () => {
-  it("describes Exa searches with the query parsed from the args JSON", () => {
-    const text = describeTool("mcp__exa__web_search_exa", '{"query":"pi sdk"}');
-    expect(text).toContain("Searching");
-    expect(text).toContain("pi sdk");
+  it("names a search with its query and a fetch with its source host", () => {
+    expect(describeTool("mcp__exa__web_search_exa", '{"query":"pi sdk"}')).toBe("Searching: 'pi sdk'");
+    expect(describeTool("mcp__exa__web_fetch_exa", '{"urls":["https://example.com/a"]}')).toBe(
+      "Reading: example.com",
+    );
+    expect(describeTool("mcp__exa__crawling", '{"url":"https://x.dev/a"}')).toBe("Reading: x.dev");
   });
 
-  it("falls back to the tool name for non-Exa tools", () => {
-    expect(describeTool("bash", '{"command":"ls"}')).toBe("Running: bash");
+  it("prefers the server summary over the args (which may be truncated)", () => {
+    const truncated = '{"urls":["https://www.langchain.com/blog/the-anatomy-of-an-agent-harness",…';
+    expect(describeTool("mcp__exa__web_fetch_exa", truncated, "www.langchain.com")).toBe(
+      "Reading: www.langchain.com",
+    );
+    expect(describeTool("mcp__exa__web_search_exa", truncated, "pi sdk")).toBe("Searching: 'pi sdk'");
+  });
+
+  it("other tools name the tool and, when known, what it acts on", () => {
+    expect(describeTool("bash", '{"command":"ls"}')).toBe("Running: bash · ls");
     expect(describeTool("bash")).toBe("Running: bash");
+    expect(describeTool("read", '{"path":"brain/brain.md"}')).toBe("Running: read · brain/brain.md");
+    expect(describeTool("codemode", '{"code":"return 1"}')).toBe("Running: codemode");
   });
 
-  it("searches without a query when the args are missing or unparseable", () => {
-    expect(describeTool("mcp__exa__crawl", "not json")).toBe("Searching");
-    expect(describeTool("mcp__exa__crawl")).toBe("Searching");
-    expect(describeTool("mcp__exa__crawl", '{"url":"https://x.dev"}')).toBe("Searching");
+  it("exa tools fall back to the bare verb when the args carry nothing to show", () => {
+    expect(describeTool("mcp__exa__web_search_exa", "not json")).toBe("Searching");
+    expect(describeTool("mcp__exa__web_search_exa")).toBe("Searching");
+    expect(describeTool("mcp__exa__web_search_exa", '{"numResults":6}')).toBe("Searching");
+    // A fetch is a read even without a source: never "Searching".
+    expect(describeTool("mcp__exa__web_fetch_exa", "not json")).toBe("Reading");
+    expect(describeTool("mcp__exa__crawling")).toBe("Reading");
   });
 });

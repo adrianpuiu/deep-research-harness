@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MAX_TOOL_SUMMARY } from "../shared/tool-display.js";
 import {
   computeUsage,
   inferStatusFromTool,
@@ -34,6 +35,7 @@ describe("sessionEventToSse", () => {
         type: "tool",
         name: "bash",
         args: '{"command":"curl -s https://example.com"}',
+        summary: "curl -s https://example.com",
         nested: false,
       },
     ]);
@@ -51,6 +53,7 @@ describe("sessionEventToSse", () => {
         type: "tool",
         name: "bash",
         args: '{"command":"curl -s https://example.com/a"}',
+        summary: "curl -s https://example.com/a",
         nested: true,
       },
     ]);
@@ -78,9 +81,98 @@ describe("sessionEventToSse", () => {
         type: "tool",
         name: "mcp__exa__web_search_exa",
         args: '{"query":"' + "x".repeat(189) + "…",
+        // The summary is derived from the PARSED args, before truncation, so
+        // it is whole (capped at its own, longer limit) while args is cut.
+        summary: "x".repeat(MAX_TOOL_SUMMARY - 1) + "…",
         nested: true,
       },
     ]);
+  });
+
+  it("carries a summary the client can show without parsing (or when parsing) the truncated args", () => {
+    // The E2E shape: the query is followed by a long `objective`, so the args
+    // JSON is cut mid-string — unparseable on the client — even though the
+    // query itself is well under the summary cap.
+    const query = "article explaining the difference between an agent harness and an agent loop in LLM agents";
+    const events = sessionEventToSse({
+      type: "tool_execution_start",
+      toolName: "mcp__exa__web_search_exa",
+      args: {
+        query,
+        objective:
+          "Find pages that explicitly compare or distinguish 'agent harness' vs 'agent loop' for LLM agents; prefer primary sources",
+        numResults: 6,
+      },
+      parentToolCallId: "call_parent_1",
+    });
+    const [tool] = events;
+    if (tool?.type !== "tool") throw new Error("expected a tool event");
+    expect(tool.args?.endsWith("…")).toBe(true);
+    expect(() => JSON.parse(tool.args ?? "")).toThrow();
+    expect(events).toEqual([
+      expect.objectContaining({
+        type: "tool",
+        name: "mcp__exa__web_search_exa",
+        summary: query,
+        nested: true,
+      }),
+    ]);
+  });
+
+  it("a fetch's summary is the host of its first URL", () => {
+    const events = sessionEventToSse({
+      type: "tool_execution_start",
+      toolName: "mcp__exa__web_fetch_exa",
+      args: {
+        urls: [
+          "https://www.rahuldhar.me/p/harness-engineering-vs-loop-engineering",
+          "https://www.langchain.com/blog/the-anatomy-of-an-agent-harness",
+        ],
+        maxCharacters: 20000,
+      },
+      parentToolCallId: "call_parent_1",
+    });
+    expect(events[0]).toEqual(
+      expect.objectContaining({ type: "tool", name: "mcp__exa__web_fetch_exa", summary: "www.rahuldhar.me" }),
+    );
+  });
+
+  it("omits summary when nothing in the args names the call", () => {
+    expect(
+      sessionEventToSse({
+        type: "tool_execution_start",
+        toolName: "codemode",
+        args: { code: "return await api({ query: 'x' })" },
+      }),
+    ).toEqual([
+      {
+        type: "tool",
+        name: "codemode",
+        args: '{"code":"return await api({ query: \'x\' })"}',
+        nested: false,
+      },
+    ]);
+  });
+
+  it("carries toolCallId on tool and tool_end so the client can pair them", () => {
+    expect(
+      sessionEventToSse({ type: "tool_execution_start", toolCallId: "call_1", toolName: "bash", args: { command: "ls" } }),
+    ).toEqual([
+      { type: "tool", name: "bash", args: '{"command":"ls"}', summary: "ls", toolCallId: "call_1", nested: false },
+    ]);
+    expect(sessionEventToSse({ type: "tool_execution_end", toolCallId: "call_1", toolName: "bash" })).toEqual([
+      { type: "tool_end", name: "bash", toolCallId: "call_1" },
+    ]);
+  });
+
+  it("marks a failed tool call on its tool_end event", () => {
+    expect(
+      sessionEventToSse({ type: "tool_execution_end", toolCallId: "call_1", toolName: "bash", isError: true }),
+    ).toEqual([{ type: "tool_end", name: "bash", toolCallId: "call_1", isError: true }]);
+    // A successful call carries no isError field at all (not `false`).
+    expect(
+      sessionEventToSse({ type: "tool_execution_end", toolCallId: "call_2", toolName: "bash", isError: false }),
+    ).toEqual([{ type: "tool_end", name: "bash", toolCallId: "call_2" }]);
   });
 
   it("maps tool_execution_end (top-level and nested) to tool_end events", () => {
@@ -109,9 +201,15 @@ describe("sessionEventToSse", () => {
 });
 
 describe("inferStatusFromTool", () => {
-  it("infers searching for exa MCP tools", () => {
+  it("infers searching for search-style exa MCP tools", () => {
     expect(inferStatusFromTool("mcp__exa__web_search_exa")).toBe("searching");
-    expect(inferStatusFromTool("mcp__exa__crawling")).toBe("searching");
+    expect(inferStatusFromTool("mcp__exa__get_code_contexts_exa")).toBe("searching");
+  });
+
+  it("infers reading for the exa tools that fetch or crawl pages (not searching)", () => {
+    expect(inferStatusFromTool("mcp__exa__web_fetch_exa")).toBe("reading");
+    expect(inferStatusFromTool("mcp__exa__crawling")).toBe("reading");
+    expect(inferStatusFromTool("mcp__exa__get_contents")).toBe("reading");
   });
 
   it("infers reading for bash", () => {

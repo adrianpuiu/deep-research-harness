@@ -86,9 +86,19 @@ describe("ResearchAgent", () => {
 
     fake.promptImpl = async () => {
       fake.emit({ type: "message_update", assistantMessageEvent: { type: "text_delta", delta: "Deep research " } });
-      fake.emit({ type: "tool_execution_start", toolName: "bash", args: { command: "ls src" } });
-      fake.emit({ type: "tool_execution_end", toolName: "bash" });
+      fake.emit({ type: "tool_execution_start", toolCallId: "call_1", toolName: "bash", args: { command: "ls src" } });
+      fake.emit({ type: "tool_execution_end", toolCallId: "call_1", toolName: "bash" });
       fake.emit({ type: "tool_execution_start", toolName: "write", parentToolCallId: "call_9" });
+      // A codemode batch's nested fetch that fails: reading (not searching),
+      // its source host summarized, the failure marked on tool_end.
+      fake.emit({
+        type: "tool_execution_start",
+        toolCallId: "call_a",
+        toolName: "mcp__exa__web_fetch_exa",
+        args: { urls: ["https://example.com/a"], maxCharacters: 20000 },
+        parentToolCallId: "call_9",
+      });
+      fake.emit({ type: "tool_execution_end", toolCallId: "call_a", toolName: "mcp__exa__web_fetch_exa", isError: true });
       fake.emit({ type: "message_update", assistantMessageEvent: { type: "text_delta", delta: "report" } });
       // The run's own user message lands between the snapshots: skipped for usage.
       fake.messages.push({ role: "user" });
@@ -101,25 +111,42 @@ describe("ResearchAgent", () => {
     expect(events).toEqual([
       { type: "status", state: "thinking" },
       { type: "text", delta: "Deep research " },
-      { type: "tool", name: "bash", args: '{"command":"ls src"}', nested: false },
+      {
+        type: "tool",
+        name: "bash",
+        args: '{"command":"ls src"}',
+        summary: "ls src",
+        toolCallId: "call_1",
+        nested: false,
+      },
       { type: "status", state: "reading" },
-      { type: "tool_end", name: "bash" },
+      { type: "tool_end", name: "bash", toolCallId: "call_1" },
       { type: "tool", name: "write", nested: true },
       { type: "status", state: "writing" },
+      {
+        type: "tool",
+        name: "mcp__exa__web_fetch_exa",
+        args: '{"urls":["https://example.com/a"],"maxCharacters":20000}',
+        summary: "example.com",
+        toolCallId: "call_a",
+        nested: true,
+      },
+      { type: "status", state: "reading" },
+      { type: "tool_end", name: "mcp__exa__web_fetch_exa", toolCallId: "call_a", isError: true },
       { type: "text", delta: "report" },
       { type: "status", state: "idle" },
       {
         type: "done",
-        usage: { modelCalls: 1, toolCalls: 2, inputTokens: 1200, outputTokens: 80, cacheReadTokens: 40 },
+        usage: { modelCalls: 1, toolCalls: 3, inputTokens: 1200, outputTokens: 80, cacheReadTokens: 40 },
       },
     ]);
-    expect(usage).toEqual({ modelCalls: 1, toolCalls: 2, inputTokens: 1200, outputTokens: 80, cacheReadTokens: 40 });
+    expect(usage).toEqual({ modelCalls: 1, toolCalls: 3, inputTokens: 1200, outputTokens: 80, cacheReadTokens: 40 });
     expect(factoryCalls).toBe(1);
     expect(fake.promptTexts).toEqual(["How do SSE streams work?"]);
     // The same usage line the client renders is logged server-side, once per run.
     expect(log).toHaveBeenCalledTimes(1);
     expect(log).toHaveBeenCalledWith(
-      "[agent] Run finished · 1 model call · 2 tool calls · 1.2k in · 80 out · 40 cache-read tokens",
+      "[agent] Run finished · 1 model call · 3 tool calls · 1.2k in · 80 out · 40 cache-read tokens",
     );
   });
 
@@ -169,7 +196,7 @@ describe("ResearchAgent", () => {
 
     expect(events).toEqual([
       { type: "status", state: "thinking" },
-      { type: "tool", name: "bash", args: '{"command":"grep -r topic"}', nested: false },
+      { type: "tool", name: "bash", args: '{"command":"grep -r topic"}', summary: "grep -r topic", nested: false },
       { type: "status", state: "reading" },
       { type: "error", message: "model exploded" },
       { type: "status", state: "idle" },

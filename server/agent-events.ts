@@ -1,4 +1,5 @@
 import type { SseEvent, StatusState, UsageReport } from "../shared/sse-events.js";
+import { isFetchTool, summarizeToolArgs } from "../shared/tool-display.js";
 
 /**
  * Pure mapping from pi SDK session events to the app's SSE protocol.
@@ -28,6 +29,8 @@ export interface RawMessageUpdateEvent {
 /** `tool_execution_start` — a tool call began; nested when `parentToolCallId` is set. */
 export interface RawToolExecutionStartEvent {
   type: "tool_execution_start";
+  /** The SDK's tool-call id; pairs the start with its `tool_execution_end`. */
+  toolCallId?: string;
   toolName: string;
   args?: unknown;
   parentToolCallId?: string;
@@ -36,7 +39,10 @@ export interface RawToolExecutionStartEvent {
 /** `tool_execution_end` — a tool call finished; nested when `parentToolCallId` is set. */
 export interface RawToolExecutionEndEvent {
   type: "tool_execution_end";
+  toolCallId?: string;
   toolName: string;
+  /** The SDK sets it when the tool returned an error result. */
+  isError?: boolean;
   parentToolCallId?: string;
 }
 
@@ -84,10 +90,11 @@ export function truncateForDisplay(args: unknown): string | undefined {
 
 /**
  * Infer the research status from a tool name — no brain cooperation:
- * exa MCP → searching, bash → reading, write/edit → writing, else thinking.
+ * search-style exa MCP → searching; fetch/crawl-style exa MCP and bash →
+ * reading; write/edit → writing; else thinking.
  */
 export function inferStatusFromTool(toolName: string): StatusState {
-  if (toolName.startsWith("mcp__exa__")) return "searching";
+  if (toolName.startsWith("mcp__exa__")) return isFetchTool(toolName) ? "reading" : "searching";
   if (toolName === "bash") return "reading";
   if (toolName === "write" || toolName === "edit") return "writing";
   return "thinking";
@@ -101,6 +108,9 @@ export function inferStatusFromTool(toolName: string): StatusState {
  * progress inside a batch. `phase` stays unset in v1. `message_update` maps
  * only text deltas; thinking deltas stay private. Everything else maps to
  * nothing.
+ *
+ * `tool` and `tool_end` carry the SDK's `toolCallId` when present, so the
+ * client can pair an end with its start (parallel calls share tool names).
  */
 export function sessionEventToSse(event: RawSessionEvent): SseEvent[] {
   if (isMessageUpdate(event)) {
@@ -115,15 +125,30 @@ export function sessionEventToSse(event: RawSessionEvent): SseEvent[] {
   }
   if (isToolExecutionStart(event)) {
     const args = truncateForDisplay(event.args);
+    // Derived from the PARSED args, before truncation: a cut JSON blob
+    // usually loses the very field that says what the call is.
+    const summary = summarizeToolArgs(event.args);
     const nested = event.parentToolCallId !== undefined;
     return [
-      args === undefined
-        ? { type: "tool", name: event.toolName, nested }
-        : { type: "tool", name: event.toolName, args, nested },
+      {
+        type: "tool",
+        name: event.toolName,
+        ...(args === undefined ? {} : { args }),
+        ...(summary === undefined ? {} : { summary }),
+        ...(event.toolCallId === undefined ? {} : { toolCallId: event.toolCallId }),
+        nested,
+      },
     ];
   }
   if (isToolExecutionEnd(event)) {
-    return [{ type: "tool_end", name: event.toolName }];
+    return [
+      {
+        type: "tool_end",
+        name: event.toolName,
+        ...(event.toolCallId === undefined ? {} : { toolCallId: event.toolCallId }),
+        ...(event.isError ? { isError: true } : {}),
+      },
+    ];
   }
   return [];
 }

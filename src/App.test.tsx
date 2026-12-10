@@ -467,6 +467,59 @@ describe("New research", () => {
   });
 });
 
+describe("Live progress", () => {
+  it("renders one row per tool call (closed with ✓), fetches as reads of their source, and errors apart from progress", async () => {
+    const fetchMock = appRouter({
+      chat: [
+        sseStream([
+          {
+            type: "tool",
+            name: "mcp__exa__web_search_exa",
+            args: '{"query":"pi sdk"}',
+            summary: "pi sdk",
+            nested: true,
+          },
+          { type: "tool_end", name: "mcp__exa__web_search_exa" },
+          { type: "tool", name: "mcp__exa__web_fetch_exa", summary: "example.com", nested: true },
+          { type: "tool_end", name: "mcp__exa__web_fetch_exa" },
+          { type: "error", message: "Exa rate limited" },
+          { type: "done", usage },
+        ]),
+      ],
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<App />);
+
+    await sendChat("go");
+
+    // Two calls, two rows: each names what it did and is closed with a ✓.
+    expect(await screen.findByText("Searching: 'pi sdk' ✓")).toBeDefined();
+    expect(screen.getByText("Reading: example.com ✓")).toBeDefined();
+    expect(screen.getAllByText(/^(Searching|Reading|Running)/)).toHaveLength(2);
+    expect(screen.getByText("Exa rate limited")).toBeDefined();
+    expect(
+      screen.getByText("Run finished · 2 model calls · 1 tool call · 10 in · 5 out · 0 cache-read tokens"),
+    ).toBeDefined();
+  });
+
+  it("an error marker is styled as an error, not as progress", async () => {
+    const fetchMock = appRouter({
+      chat: [sseStream([{ type: "error", message: "model exploded" }, { type: "done", usage }])],
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<App />);
+
+    await sendChat("go");
+
+    const row = (await screen.findByText("model exploded")).closest("[data-slot='marker']");
+    expect(row).not.toBeNull();
+    const classes = row
+      ?.querySelector("[data-slot='marker-content']")
+      ?.className.split(/\s+/);
+    expect(classes).toContain("text-destructive");
+  });
+});
+
 describe("Usage report", () => {
   it("a finished run ends with its usage row in the chat", async () => {
     const fetchMock = appRouter({

@@ -21,8 +21,23 @@ export interface UsageReport {
 /** One server → client event on the research stream. */
 export type SseEvent =
   | { type: "text"; delta: string }
-  | { type: "tool"; name: string; args?: string; nested: boolean; phase?: string }
-  | { type: "tool_end"; name: string }
+  | {
+      type: "tool";
+      name: string;
+      /** JSON of the args, truncated to 200 display chars — often unparseable. */
+      args?: string;
+      /**
+       * What the call does, derived server-side from the PARSED args before
+       * truncation (a search's query, a fetch's first URL host, a command, a
+       * path) — so truncation can never lose it.
+       */
+      summary?: string;
+      /** The SDK's tool-call id, shared with the matching `tool_end`. */
+      toolCallId?: string;
+      nested: boolean;
+      phase?: string;
+    }
+  | { type: "tool_end"; name: string; toolCallId?: string; isError?: boolean }
   | { type: "status"; state: StatusState }
   | { type: "error"; message: string }
   | { type: "done"; usage: UsageReport }

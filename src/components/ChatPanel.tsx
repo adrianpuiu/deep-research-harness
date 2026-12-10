@@ -14,21 +14,35 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from "@/components/ui/message-scroller";
-import { ChevronRightIcon, GaugeIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon, CircleAlertIcon, CircleXIcon, GaugeIcon } from "lucide-react";
+
+/** Classes shared by a marker's icon and text; the `Marker` primitive supplies the muted base. */
+const ERROR_LOOK = "text-destructive";
+const SETTLED_LOOK = "opacity-60";
 
 /**
  * How a marker row looks. Markers inherit a muted color from the `Marker`
  * primitive, which is right for progress — so a row that must not read as
- * progress (the run's usage report) overrides the color on its own content
- * and icon, never on the shared primitive.
+ * progress (a failure, the run's usage report) overrides the color on its own
+ * content and icon, never on the shared primitive.
  */
-function markerLook(item: ChatItem): { icon: React.ReactNode; contentClassName: string } {
+function markerLook(item: ChatItem): { icon: React.ReactNode; className: string } {
   switch (item.kind) {
     case "usage":
       // The cost line: full strength, with a gauge icon of its own.
-      return { icon: <GaugeIcon />, contentClassName: "text-foreground" };
+      return { icon: <GaugeIcon />, className: "text-foreground" };
+    case "error":
+      // A failure never looks like progress.
+      return { icon: <CircleAlertIcon />, className: ERROR_LOOK };
+    case "tool":
+      if (item.closed === "failed") return { icon: <CircleXIcon />, className: ERROR_LOOK };
+      if (item.closed === "ok") return { icon: <CheckIcon />, className: SETTLED_LOOK };
+      // Interrupted by the run ending: settled, but no check for work that
+      // never finished.
+      if (item.closed === "interrupted") return { icon: <ChevronRightIcon />, className: SETTLED_LOOK };
+      return { icon: <ChevronRightIcon />, className: "" };
     default:
-      return { icon: <ChevronRightIcon />, contentClassName: "" };
+      return { icon: <ChevronRightIcon />, className: "" };
   }
 }
 
@@ -39,8 +53,8 @@ function ChatRow({ item }: { item: ChatItem }) {
     return (
       <MessageScrollerItem messageId={item.id}>
         <Marker>
-          <MarkerIcon className={look.contentClassName}>{look.icon}</MarkerIcon>
-          <MarkerContent className={look.contentClassName}>{item.text}</MarkerContent>
+          <MarkerIcon className={look.className}>{look.icon}</MarkerIcon>
+          <MarkerContent className={look.className}>{item.text}</MarkerContent>
         </Marker>
       </MessageScrollerItem>
     );

@@ -1,18 +1,30 @@
 import { useCallback, useReducer, useRef } from "react";
 import type { SseEvent, StatusState, UsageReport } from "../../shared/sse-events.js";
+import { isFetchTool, summarizeToolArgs } from "../../shared/tool-display.js";
 import { formatUsageLine } from "../../shared/usage-format.js";
 import { streamSse } from "@/lib/sse-client";
 
 /**
- * One rendered chat row: a user/assistant message or a progress marker.
- * `kind` tells marker rows apart so each can be styled for what it is —
- * a run's usage report must not read like another progress line.
+ * One rendered chat row: a user/assistant message or a marker. `kind` tells
+ * marker rows apart so each is styled for what it is — a tool call in flight
+ * or finished, a failure, or the run's usage report.
  */
 export interface ChatItem {
   id: string;
   role: "user" | "assistant" | "marker";
   text: string;
-  kind?: "usage";
+  /** Marker flavor: a tool call (`tool`), a failure (`error`), or the run's usage report (`usage`). */
+  kind?: "tool" | "error" | "usage";
+  /**
+   * Tool markers: how the call ended — absent while it is in flight. `ok` and
+   * `failed` come from its `tool_end`; `interrupted` means the run ended
+   * under it (an aborted run), so it neither finished nor failed.
+   */
+  closed?: "ok" | "failed" | "interrupted";
+  /** Tool markers: the tool name — what `tool_end` matches on when the wire carries no call id. */
+  toolName?: string;
+  /** Tool markers: the SDK's tool-call id, shared with the matching `tool_end`. */
+  toolCallId?: string;
 }
 
 /** The chat surface consumed by ChatPanel (and, later, the report shell). */
@@ -30,31 +42,30 @@ export interface UseChatResult {
 }
 
 /**
- * Describe a tool event for the progress markers: Exa searches name the
- * parsed query ("Searching: 'pi sdk'"); everything else names the tool
- * ("Running: bash"). Exported for tests.
+ * Describe a tool event for the progress markers: an Exa search names its
+ * query ("Searching: 'pi sdk'"), an Exa fetch its source ("Reading:
+ * example.com"), anything else the tool and, when known, what it acts on
+ * ("Running: bash · ls"). `summary` is the server's, derived from the parsed
+ * args before truncation, and wins; parsing `args` here is only the fallback.
+ * Exported for tests.
  */
-export function describeTool(name: string, args?: string): string {
-  if (name.startsWith("mcp__exa")) {
-    const query = extractQuery(args);
-    return query === undefined ? "Searching" : `Searching: '${query}'`;
+export function describeTool(name: string, args?: string, summary?: string): string {
+  const detail = summary ?? summarizeToolArgs(parseJson(args));
+  if (name.startsWith("mcp__exa__")) {
+    if (isFetchTool(name)) return detail === undefined ? "Reading" : `Reading: ${detail}`;
+    return detail === undefined ? "Searching" : `Searching: '${detail}'`;
   }
-  return `Running: ${name}`;
+  return detail === undefined ? `Running: ${name}` : `Running: ${name} · ${detail}`;
 }
 
-/** The string `query` field of the args JSON, when it parses to one. */
-function extractQuery(args: string | undefined): string | undefined {
+/** The args JSON parsed to a value; undefined when absent or unparseable (truncated). */
+function parseJson(args: string | undefined): unknown {
   if (args === undefined) return undefined;
   try {
-    const parsed: unknown = JSON.parse(args);
-    if (typeof parsed === "object" && parsed !== null && "query" in parsed) {
-      const query = (parsed as { query?: unknown }).query;
-      if (typeof query === "string" && query.length > 0) return query;
-    }
+    return JSON.parse(args);
   } catch {
-    // Unparseable args: describe the search without a query.
+    return undefined;
   }
-  return undefined;
 }
 
 interface ChatState {
@@ -97,7 +108,7 @@ function reducer(state: ChatState, action: ChatAction): ChatState {
       // without done): surface as an error marker and unwedge the input.
       return {
         ...state,
-        messages: [...state.messages, { id: action.id, role: "marker", text: action.message }],
+        messages: [...state.messages, { id: action.id, role: "marker", kind: "error", text: action.message }],
         streaming: false,
       };
     case "marker":
@@ -105,7 +116,7 @@ function reducer(state: ChatState, action: ChatAction): ChatState {
       // server-side), so `streaming` must not change.
       return {
         ...state,
-        messages: [...state.messages, { id: action.id, role: "marker", text: action.message }],
+        messages: [...state.messages, { id: action.id, role: "marker", kind: "error", text: action.message }],
       };
     case "clear":
       // New-research flow: back to the pristine state. Callers clear only
@@ -133,13 +144,32 @@ function applyEvent(state: ChatState, id: string, event: SseEvent): ChatState {
     case "tool":
       return {
         ...state,
-        messages: [...state.messages, { id, role: "marker", text: describeTool(event.name, event.args) }],
+        messages: [
+          ...state.messages,
+          {
+            id,
+            role: "marker",
+            kind: "tool",
+            text: describeTool(event.name, event.args, event.summary),
+            toolName: event.name,
+            ...(event.toolCallId === undefined ? {} : { toolCallId: event.toolCallId }),
+          },
+        ],
       };
-    case "tool_end":
-      return {
-        ...state,
-        messages: [...state.messages, { id, role: "marker", text: describeTool(event.name) }],
-      };
+    case "tool_end": {
+      // The call's own row is updated in place — one row per call, closed
+      // with ✓ (or ✗ for a failed call), never a second identical row.
+      const index = openToolIndex(state.messages, event);
+      if (index === -1) return state;
+      const row = state.messages[index];
+      const failed = event.isError === true;
+      const closed: "ok" | "failed" = failed ? "failed" : "ok";
+      return replaceAt(state, index, {
+        ...row,
+        text: `${row.text} ${failed ? "✗" : "✓"}`,
+        closed,
+      });
+    }
     case "status":
       return { ...state, status: event.state };
     case "error":
@@ -147,9 +177,17 @@ function applyEvent(state: ChatState, id: string, event: SseEvent): ChatState {
       // only the marker is added here; `done` clears the streaming flag.
       return {
         ...state,
-        messages: [...state.messages, { id, role: "marker", text: event.message }],
+        messages: [...state.messages, { id, role: "marker", kind: "error", text: event.message }],
       };
     case "done": {
+      // Rows still open when the run ends stop looking in flight — but
+      // never earn a ✓ they did not get.
+      const messages = state.messages.map(
+        (item): ChatItem =>
+          item.kind === "tool" && item.closed === undefined
+            ? { ...item, closed: "interrupted" }
+            : item,
+      );
       // The run's cost stays visible in the transcript: a usage row is
       // appended after the last message, and the report is kept on state.
       const usageRow: ChatItem = {
@@ -162,12 +200,44 @@ function applyEvent(state: ChatState, id: string, event: SseEvent): ChatState {
         ...state,
         usage: event.usage,
         streaming: false,
-        messages: [...state.messages, usageRow],
+        messages: [...messages, usageRow],
       };
     }
     case "memory":
       return { ...state, memoryFiles: [...state.memoryFiles, event.file] };
   }
+}
+
+/**
+ * The tool row a `tool_end` belongs to: the most recent row still open with
+ * the same call id — or, when the wire carries no ids, the same tool name.
+ * −1 when no open row matches (nothing to close).
+ *
+ * One row per tool call: the row opens on `tool` and `tool_end` updates it
+ * in place (✓, or ✗ for a failed call). Before this, every call rendered
+ * twice — the E2E run showed 60 markers for 30 calls.
+ */
+function openToolIndex(
+  messages: ChatItem[],
+  event: Extract<SseEvent, { type: "tool_end" }>,
+): number {
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const row = messages[index];
+    if (row.kind !== "tool" || row.closed !== undefined) continue;
+    if (row.toolCallId !== undefined && event.toolCallId !== undefined) {
+      if (row.toolCallId === event.toolCallId) return index;
+    } else if (row.toolName === event.name) {
+      return index;
+    }
+  }
+  return -1;
+}
+
+/** A copy of `state` with the row at `index` replaced (the list is never mutated). */
+function replaceAt(state: ChatState, index: number, row: ChatItem): ChatState {
+  const messages = state.messages.slice();
+  messages[index] = row;
+  return { ...state, messages };
 }
 
 /** A message for an unknown-shaped failure (fetch or server reply). */
