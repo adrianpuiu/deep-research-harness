@@ -331,6 +331,50 @@ describe("useChat", () => {
     expect(result.current.streaming).toBe(false);
     expect(result.current.messages.some((item) => item.role === "marker")).toBe(true);
   });
+
+  it("clear() resets the state to initial, and a later send starts a fresh run", async () => {
+    const fetchMock = vi.fn(async () =>
+      sseStream([
+        { type: "status", state: "thinking" },
+        { type: "text", delta: "answer" },
+        { type: "memory", file: "projects/p/plan.md" },
+        { type: "done", usage },
+      ]),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { result } = renderHook(() => useChat());
+    await act(async () => {
+      await result.current.send("question");
+    });
+
+    // A settled run leaves a full state behind.
+    expect(result.current.messages.length).toBeGreaterThan(0);
+    expect(result.current.status).toBe("thinking");
+    expect(result.current.usage).toEqual(usage);
+    expect(result.current.memoryFiles).toEqual(["projects/p/plan.md"]);
+
+    act(() => {
+      result.current.clear();
+    });
+
+    expect(result.current.messages).toEqual([]);
+    expect(result.current.status).toBe("idle");
+    expect(result.current.usage).toBeNull();
+    expect(result.current.streaming).toBe(false);
+    expect(result.current.memoryFiles).toEqual([]);
+
+    // Routing after clear starts a fresh chat run (never a steer).
+    await act(async () => {
+      await result.current.send("next question");
+    });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      "/api/chat",
+      expect.objectContaining({
+        body: JSON.stringify({ message: "next question" }),
+      }),
+    );
+  });
 });
 
 describe("describeTool", () => {

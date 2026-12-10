@@ -17,6 +17,10 @@ export interface UseChatResult {
   streaming: boolean;
   memoryFiles: string[];
   send(text: string): Promise<void>;
+  /** Reset to the initial state — the New-research flow. Called only on a
+   * settled run (streaming is already false); resets messages, status,
+   * usage, and memoryFiles. */
+  clear(): void;
 }
 
 /**
@@ -67,7 +71,8 @@ type ChatAction =
   | { type: "send"; id: string; text: string }
   | { type: "event"; id: string; event: SseEvent }
   | { type: "fail"; id: string; message: string }
-  | { type: "marker"; id: string; message: string };
+  | { type: "marker"; id: string; message: string }
+  | { type: "clear" };
 
 function reducer(state: ChatState, action: ChatAction): ChatState {
   switch (action.type) {
@@ -96,6 +101,10 @@ function reducer(state: ChatState, action: ChatAction): ChatState {
         ...state,
         messages: [...state.messages, { id: action.id, role: "marker", text: action.message }],
       };
+    case "clear":
+      // New-research flow: back to the pristine state. Callers clear only
+      // after a settled run, so streaming is already false here.
+      return initialState;
   }
 }
 
@@ -219,5 +228,21 @@ export function useChat(): UseChatResult {
     }
   }, []);
 
-  return { messages: state.messages, status: state.status, usage: state.usage, streaming: state.streaming, memoryFiles: state.memoryFiles, send };
+  const clear = useCallback((): void => {
+    // Keep routing in lockstep with the reducer: a cleared hook must send
+    // fresh runs to /api/chat, never to /api/steer. (Callers clear only on
+    // a settled run, so this is a no-op in the sanctioned flow.)
+    streamingRef.current = false;
+    dispatch({ type: "clear" });
+  }, []);
+
+  return {
+    messages: state.messages,
+    status: state.status,
+    usage: state.usage,
+    streaming: state.streaming,
+    memoryFiles: state.memoryFiles,
+    send,
+    clear,
+  };
 }
