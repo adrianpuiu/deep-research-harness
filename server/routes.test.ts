@@ -387,9 +387,11 @@ describe("POST /api/chat (SSE)", () => {
       expect(events).toContainEqual({ type: "memory", file: "projects/x/note.md" });
       expect(events.at(-1)).toEqual({ type: "done", usage: zeroUsage });
 
-      // No active stream anymore: the broadcast hook is unregistered, so
-      // further memory events are dropped.
-      expect(app.locals.broadcast).toBeUndefined();
+      // No active stream anymore: the server's close handler unregisters the
+      // broadcast hook shortly after the client sees the stream end — poll
+      // for it instead of racing the two events. Further memory events are
+      // dropped.
+      await waitFor(() => app.locals.broadcast === undefined);
     } finally {
       stopWatch();
     }
