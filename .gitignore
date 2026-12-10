@@ -2,3 +2,6 @@ node_modules/
 dist/
 .env
 .superpowers/
+# pi runtime artifacts in the agent home (auto-created; never hand-edited)
+agent-home/settings.json
+agent-home/sessions/
