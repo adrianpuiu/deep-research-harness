@@ -30,6 +30,8 @@ if (process.env.NODE_ENV === "production") {
 }
 
 const port = 3001;
-app.listen(port, () => {
+// Loopback only: the documented v1 posture is a local, single-user app —
+// never expose the agent's tools and memory to the network.
+app.listen(port, "127.0.0.1", () => {
   console.log(`deep-research server listening on http://localhost:${port}`);
 });
