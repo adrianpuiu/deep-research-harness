@@ -1,10 +1,27 @@
 import "dotenv/config";
 import { fileURLToPath } from "node:url";
+import path from "node:path";
 import express from "express";
 import { createApp } from "./routes.js";
+import { ResearchAgent, createRealSession } from "./agent.js";
+import { watchMemory } from "./memory-watch.js";
 
-// Real agent wiring lands in Task 4/5; null is the placeholder until then.
-const app = createApp({ agent: null, memoryDir: "agent-home/memory" });
+// The research agent home carries AGENTS.md, the brain, skills, and memory/.
+const agentHome = path.resolve("agent-home");
+const memoryDir = path.join(agentHome, "memory");
+
+const agent = new ResearchAgent({
+  sessionFactory: () => createRealSession(agentHome),
+});
+
+const app = createApp({ agent, memoryDir });
+
+// Memory changes broadcast into the active chat stream as {type:"memory"}
+// events. With no open stream the callback is unset and events are dropped;
+// the watcher lives as long as the process.
+watchMemory(memoryDir, (file) => {
+  app.locals.broadcast?.({ type: "memory", file });
+});
 
 // In production, also serve the built client from dist/.
 if (process.env.NODE_ENV === "production") {
