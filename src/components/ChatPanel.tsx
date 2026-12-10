@@ -1,23 +1,115 @@
+import { useState } from "react";
+import { useChat, type ChatItem } from "@/hooks/useChat";
+import { Badge } from "@/components/ui/badge";
+import { Bubble, BubbleContent } from "@/components/ui/bubble";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Marker, MarkerContent, MarkerIcon } from "@/components/ui/marker";
+import { Message, MessageContent } from "@/components/ui/message";
+import {
+  MessageScroller,
+  MessageScrollerButton,
+  MessageScrollerContent,
+  MessageScrollerItem,
+  MessageScrollerProvider,
+  MessageScrollerViewport,
+} from "@/components/ui/message-scroller";
+import { ChevronRightIcon } from "lucide-react";
+
+/** One transcript row: user/assistant bubbles, marker lines for progress. */
+function ChatRow({ item }: { item: ChatItem }) {
+  if (item.role === "marker") {
+    return (
+      <MessageScrollerItem messageId={item.id}>
+        <Marker>
+          <MarkerIcon>
+            <ChevronRightIcon />
+          </MarkerIcon>
+          <MarkerContent>{item.text}</MarkerContent>
+        </Marker>
+      </MessageScrollerItem>
+    );
+  }
+
+  const isUser = item.role === "user";
+  return (
+    <MessageScrollerItem messageId={item.id} scrollAnchor>
+      <Message align={isUser ? "end" : "start"}>
+        <MessageContent>
+          <Bubble
+            variant={isUser ? "default" : "secondary"}
+            align={isUser ? "end" : "start"}
+          >
+            <BubbleContent>{item.text}</BubbleContent>
+          </Bubble>
+        </MessageContent>
+      </Message>
+    </MessageScrollerItem>
+  );
+}
+
 /**
  * ChatPanel — left pane of the app shell.
  *
- * Static placeholder for now: the props interface (messages, status, send /
- * steer handlers) and the live message list arrive in Task 7.
+ * Presentation only: `useChat` owns the state machine (streaming, markers,
+ * memory files); this component renders the transcript through the chat
+ * primitives and routes the composer. The input doubles as the steer field
+ * while a run streams — `send` routes to `/api/steer` then, and a Badge on
+ * the send button says so.
  */
 export default function ChatPanel() {
+  const { messages, status, streaming, send } = useChat();
+  const [draft, setDraft] = useState("");
+
+  function handleSubmit(event: React.FormEvent<HTMLFormElement>): void {
+    event.preventDefault();
+    const text = draft.trim();
+    if (text === "") return;
+    setDraft("");
+    void send(text);
+  }
+
   return (
     <section
       aria-labelledby="chat-panel-heading"
-      className="flex h-full flex-col"
+      className="flex h-full min-h-0 flex-col"
     >
-      <div className="border-b px-4 py-3">
+      <div className="flex items-center justify-between gap-2 border-b px-4 py-3">
         <h2 id="chat-panel-heading" className="text-sm font-semibold">
           Chat
         </h2>
+        {status !== "idle" ? <Badge variant="outline">{status}</Badge> : null}
       </div>
-      <div className="flex flex-1 items-center justify-center p-6">
-        <p className="text-sm text-muted-foreground">Chat panel placeholder.</p>
-      </div>
+      <MessageScrollerProvider defaultScrollPosition="end">
+        <MessageScroller className="min-h-0 flex-1">
+          <MessageScrollerViewport aria-label="Chat messages">
+            <MessageScrollerContent>
+              {messages.length === 0 ? (
+                <p className="px-1 text-sm text-muted-foreground">
+                  Ask a research question to begin.
+                </p>
+              ) : (
+                messages.map((item) => <ChatRow key={item.id} item={item} />)
+              )}
+            </MessageScrollerContent>
+          </MessageScrollerViewport>
+          <MessageScrollerButton />
+        </MessageScroller>
+      </MessageScrollerProvider>
+      <form className="flex items-center gap-2 border-t p-3" onSubmit={handleSubmit}>
+        <Input
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          placeholder={
+            streaming ? "Steer the running research…" : "Ask a research question…"
+          }
+          aria-label="Message"
+        />
+        <Button type="submit" disabled={draft.trim() === ""}>
+          {streaming ? <Badge variant="secondary">steer</Badge> : null}
+          Send
+        </Button>
+      </form>
     </section>
   );
 }

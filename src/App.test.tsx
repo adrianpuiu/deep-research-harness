@@ -31,15 +31,22 @@ describe("App shell", () => {
     expect(screen.getByRole("button", { name: "Reset session" })).toBeDefined();
   });
 
-  it("renders the chat panel placeholder on the left of the report panel", () => {
+  it("renders the live chat panel on the left of the report panel placeholder", () => {
     render(<App />);
 
-    const chat = screen.getByText("Chat panel placeholder.");
+    const chat = screen.getByText("Ask a research question to begin.");
     const report = screen.getByText("Report panel placeholder.");
 
     // Layout contract: chat panel comes before the report panel in the DOM.
     expect(chat.compareDocumentPosition(report)).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING
     );
+  });
+
+  it("renders the chat composer: message input and send button", () => {
+    render(<App />);
+
+    expect(screen.getByRole("textbox", { name: "Message" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "Send" })).toBeDefined();
   });
 });
