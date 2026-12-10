@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Node 22 exactly: `.nvmrc` contains `22`; `.npmrc` contains `engine-strict=true`; `package.json` has `"type": "module"` and `"engines": {"node": "22"}`.
+- Node floor ≥ 22: `.nvmrc` contains `22` (advisory reproducible dev version); `.npmrc` contains `engine-strict=true`; `package.json` has `"type": "module"` and `"engines": {"node": ">=22"}`. The floor is what the guard enforces — the machine runs Node 26 (ruled 2026-12-10; see SDD ledger).
 - Server runs on port 3001; Vite dev server proxies `/api` to it. No other ports.
 - pi SDK version pinned `^1.9.0`; if a signature in this plan disagrees with `node_modules/@earendil-works/pi-coding-agent/dist/core/*.d.ts`, the `.d.ts` wins — note the discrepancy in the commit message.
 - Auth/model/MCP come from the host machine's global pi config (`~/.pi/agent/auth.json`, `~/.pi/agent/mcp.json` — Exa already configured). No new API keys.
