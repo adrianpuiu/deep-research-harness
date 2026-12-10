@@ -88,7 +88,12 @@ export class ResearchAgent {
     await session.steer(text);
   }
 
-  /** Dispose the current session and drop it, so the next prompt creates a fresh one. */
+  /**
+   * Dispose the current session and drop it, so the next prompt creates a
+   * fresh one. A run in flight ends with the disposal (the SDK's `dispose()`
+   * aborts it); a session still being created is disposed on arrival and the
+   * run waiting for it ends with an error (see `acquireSession`).
+   */
   async reset(): Promise<void> {
     this.generation++;
     const session = this.cachedSession;
@@ -105,13 +110,17 @@ export class ResearchAgent {
       this.sessionPromise = this.sessionFactory().then(
         (session) => {
           this.sessionPromise = undefined;
-          if (generation === this.generation) {
-            this.cachedSession = session;
-          } else {
+          if (generation !== this.generation) {
             // A reset landed while this session was being created: it is not
-            // wanted, so dispose it instead of caching it.
+            // wanted, so dispose it — and do not hand it to the run that
+            // asked for it. That run belongs to the session the user just
+            // reset; prompting the disposed one runs it with every event
+            // lost (observed live). It ends here with an error instead; the
+            // next prompt creates a fresh session.
             session.dispose();
+            throw new Error("the session was reset before this run could start — send the prompt again");
           }
+          this.cachedSession = session;
           return session;
         },
         (error) => {

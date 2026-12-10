@@ -257,6 +257,103 @@ describe("ResearchAgent", () => {
     expect(fake1.promptTexts).toEqual(["Q"]);
   });
 
+  it("with the SDK's dispose semantics (abort settles the run, then its tool_end arrives): a mid-run reset ends the stream with done", async () => {
+    // Mirrors what the real SDK did on a live mid-run reset: dispose() aborts
+    // the in-flight tool, its tool_end still reaches the subscriber, the
+    // prompt settles, and no further events flow.
+    const fake1 = new FakeAgent();
+    let current: FakeAgent = fake1;
+    let factoryCalls = 0;
+    const agent = new ResearchAgent({
+      sessionFactory: async () => {
+        factoryCalls++;
+        return current;
+      },
+    });
+    fake1.promptImpl = async () => {
+      fake1.emit({
+        type: "tool_execution_start",
+        toolCallId: "call_a",
+        toolName: "mcp__exa__web_fetch_exa",
+        args: { urls: ["https://example.com/a"] },
+        parentToolCallId: "call_parent",
+      });
+      await new Promise<void>((resolve) => {
+        const tick = (): void => {
+          setTimeout(() => (fake1.disposed ? resolve() : tick()), 5);
+        };
+        tick();
+      });
+      fake1.emit({ type: "tool_execution_end", toolCallId: "call_a", toolName: "mcp__exa__web_fetch_exa" });
+    };
+
+    const events: SseEvent[] = [];
+    const run = agent.prompt("Q", (event) => events.push(event));
+    await flushMicrotasks(); // the fetch is in flight now
+
+    await agent.reset();
+    const usage = await run;
+
+    expect(events.slice(-3)).toEqual([
+      { type: "tool_end", name: "mcp__exa__web_fetch_exa", toolCallId: "call_a" },
+      { type: "status", state: "idle" },
+      { type: "done", usage: { modelCalls: 0, toolCalls: 1, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 } },
+    ]);
+    expect(usage.toolCalls).toBe(1);
+
+    // The next prompt gets a fresh session.
+    const fake2 = new FakeAgent();
+    current = fake2;
+    await agent.prompt("next", () => {});
+    expect(factoryCalls).toBe(2);
+    expect(fake2.promptTexts).toEqual(["next"]);
+  });
+
+  it("reset while the session is still being created: the run never uses the disposed session — it ends with error + done", async () => {
+    const fake1 = new FakeAgent();
+    let current: FakeAgent = fake1;
+    let factoryCalls = 0;
+    const creating = deferred(); // stands in for resource loading + MCP connect
+    const agent = new ResearchAgent({
+      sessionFactory: async () => {
+        factoryCalls++;
+        await creating.promise;
+        return current;
+      },
+    });
+
+    const events: SseEvent[] = [];
+    const run = agent.prompt("Q", (event) => events.push(event));
+    await flushMicrotasks(); // the run is parked on session creation
+
+    await agent.reset(); // lands inside the creation window
+    creating.resolve();
+
+    const usage = await run;
+    // The session that finished creating was disposed by the reset: the run
+    // must not prompt it (live, that ran the prompt with every event lost).
+    expect(fake1.disposed).toBe(true);
+    expect(fake1.promptTexts).toEqual([]);
+    expect(events).toEqual([
+      { type: "status", state: "thinking" },
+      { type: "error", message: expect.stringContaining("reset") },
+      { type: "status", state: "idle" },
+      { type: "done", usage: { modelCalls: 0, toolCalls: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 } },
+    ]);
+    expect(usage.modelCalls).toBe(0);
+
+    // The next prompt creates a fresh session and runs normally on it.
+    const fake2 = new FakeAgent();
+    current = fake2;
+    fake2.promptImpl = async () => {
+      fake2.messages.push({ role: "assistant", usage: { inputTokens: 5 } });
+    };
+    const after = await agent.prompt("next", () => {});
+    expect(factoryCalls).toBe(2);
+    expect(fake2.promptTexts).toEqual(["next"]);
+    expect(after).toEqual({ modelCalls: 1, toolCalls: 0, inputTokens: 5, outputTokens: 0, cacheReadTokens: 0 });
+  });
+
   it("steer forwards to the live session without going through the prompt queue", async () => {
     const fake = new FakeAgent();
     let factoryCalls = 0;
