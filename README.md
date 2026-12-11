@@ -1,5 +1,7 @@
 # Deep Research
 
+[![CI](https://github.com/adrianpuiu/deep-research-harness/actions/workflows/ci.yml/badge.svg)](https://github.com/adrianpuiu/deep-research-harness/actions/workflows/ci.yml)
+
 A local, single-user web app that turns a research question into a cited
 report. An Express server embeds the [pi coding agent SDK](https://www.npmjs.com/package/@earendil-works/pi-coding-agent)
 as a headless research agent — you chat with it in a browser, watch status
