@@ -1,1 +1,23 @@
-{}
+{
+  "meaning-of-life": [
+    "Analytic philosophy distinguishes meaning 'in' life (individual lives as bearers) from the meaning 'of' life (species/cosmos level); the distinct analytic field dates only to the 1980s [SEP life-meaning, plato.stanford.edu/entries/life-meaning/]",
+    "Psychology's standard tripartite model: meaning in life = coherence (life makes sense), purpose (core goals/direction), significance (life worth living) \u2014 Martela & Steger 2016, validated 2022 via the 3DM scale",
+    "Susan Wolf's hybrid theory: 'Meaning arises when subjective attraction meets objective attractiveness' \u2014 the most influential contemporary theory of meaning [SEP life-meaning]",
+    "Aristotle's function argument: the human good is activity of the rational part of the soul in accordance with virtue (Nicomachean Ethics 1097b22\u20131098a20); eudaimonia is activity, not a state [SEP aristotle-ethics]",
+    "Stoic telos: 'living in agreement with nature' \u2014 with one's own reason and the cosmos [SEP stoicism]",
+    "Camus: the absurd = the gap between our demand for meaning and the universe's silence; his prescribed response is revolt and lucidity ('die unreconciled'), rejecting both suicide and hope [SEP camus]",
+    "Frankl's logotherapy: the 'will to meaning' is a basic human motivation; 'healing through meaning' [Frankl 1967, PsycNet 2007-17807-001]",
+    "Persson & Savulescu 2019: naturalist definition \u2014 lives have meaning if spent intentionally producing value for self/others; the cosmic-plan question presupposes a superhuman intelligence; meaning is scalar (PMC6597595)",
+    "Hinduism's four purusharthas: kama, artha, dharma, moksha; Buddhism's Four Noble Truths \u2192 Nirvana ends the cycle of rebirth [New World Encyclopedia, meaning of life]",
+    "Confucian answer to life's meaning: lifelong self-cultivation \u2014 the junzi manifests ren ('co-humanity') and yi ('what is fitting'); the Way is 'other-regard and self-reflection' (Analects 4.15); classical Daoism shares the self-cultivation focus but models it on harmony with nature (wuwei) [meaning-of-life sources 16,17,18]",
+    "African theories of meaning in life: community (ubuntu \u2014 meaning through communal relationship; Gbadegesin: 'The crown of personal life is to be useful to one's community') vs vitality (life-force); Metz 2020 judges vitality more promising but both fail to explain why reason/progress confer meaning [meaning-of-life source 19]",
+    "Galen Strawson's 'Against Narrativity' (2004) rejects both the psychological (everyone lives a narrative) and ethical (narrativity is essential to a well-lived life) Narrativity theses, via the Episodic/Diachronic distinction \u2014 narrative unity is a contested, not settled, requirement for meaning [meaning-of-life sources 20,21]",
+    "Benatar's asymmetry argument (backbone of anti-natalism) is 'basically correct' in refined form but does not by itself establish anti-natalism \u2014 it needs the quality-of-life argument (Hallich 2022) [meaning-of-life source 23]"
+  ],
+  "us-markets-macro-2026": [
+    "The Fed under Chair Kevin Warsh (sworn in May 2026) is in a hiking cycle: 25bp hikes in Sep and Dec 2026 (to 4.00-4.25%), dot plot signals two more in 2027 (~4.6%); officials see inflation not back at 2% until 2028 [latest-stock-market-news sources 3,4,5]",
+    "US inflation late 2026: Nov 2026 CPI +3.7% YoY; Oct 2026 PCE 3.8% \u2014 roughly double the Fed target [latest-stock-market-news sources 1,5]",
+    "Nvidia has been in a governance/national-security crisis since Nov 2026: Huang resigned 2026-11-12, reinstated 11 days later, salary cut to $1; delayed 10-Q filed 2026-12-09 disclosing SEC/DOJ/Commerce probes and possible export-control penalties; China ~10% of revenue [latest-stock-market-news sources 6,7]",
+    "S&P 500 set its record high Oct 2026, then fell ~10% by 2026-12-10 (close 7,046.57) in an AI-led selloff that began summer 2026; Dow closed 49,148.59 that day [latest-stock-market-news sources 1,2]"
+  ]
+}

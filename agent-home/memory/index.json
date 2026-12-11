@@ -1,1 +1,18 @@
-[]
+[
+  {
+    "slug": "meaning-of-life",
+    "title": "The meaning of life",
+    "question": "What do the major philosophical, religious, psychological, and scientific traditions say about the meaning of life, and what common threads or genuine disagreements emerge across them? (extended 2026-12-11: non-Western traditions, narrative unity, nihilism adjudication, religious corroboration)",
+    "created": "2025-05-27",
+    "updated": "2026-12-11",
+    "status": "reported"
+  },
+  {
+    "slug": "latest-stock-market-news",
+    "title": "Latest stock market news",
+    "question": "What are the latest developments in the stock market (indices, stocks, macro drivers, outlook) as of 2026-12-11?",
+    "created": "2026-12-11",
+    "updated": "2026-12-11",
+    "status": "reported"
+  }
+]
