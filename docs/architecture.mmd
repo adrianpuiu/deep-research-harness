@@ -1,0 +1,40 @@
+flowchart LR
+    subgraph browser["Browser — Vite + React + shadcn/ui"]
+        Chat["Chat panel<br/>useChat · SSE client · steering"]
+        Panel["Report panel<br/>plan · sources · notes · report"]
+    end
+    subgraph server["Express — port 3001, loopback, Host/Origin guard"]
+        Routes["Routes<br/>/api/chat SSE · steer · reset · memory API"]
+        Agent["ResearchAgent<br/>prompt queue · status · usage · reset"]
+        Mapper["Event mapper<br/>pure: session events → SSE events"]
+        Watch["Memory watcher<br/>fs.watch on memory/"]
+    end
+    subgraph sdk["pi SDK session — createAgentSession"]
+        Loop["Agent loop<br/>model ↔ tools"]
+        Tools["read · write · edit · bash"]
+        Mcp["Exa MCP<br/>web search"]
+        Code["codemode<br/>batched scripts"]
+    end
+    subgraph brain["agent-home — the brain"]
+        B["AGENTS.md + brain/brain.md<br/>five research phases"]
+        S["skills/web-research"]
+        M["memory/<br/>index.json · facts.json · projects/&lt;slug&gt;/"]
+    end
+
+    Chat -- "POST /api/chat — SSE stream" --> Routes
+    Chat -- "POST /api/steer — mid-run redirect" --> Routes
+    Routes --> Agent
+    Agent --> Loop
+    Loop --> Tools
+    Loop --> Mcp
+    Loop --> Code
+    Tools -- "writes artifacts" --> M
+    Code --> Mcp
+    Loop -- "session events" --> Mapper
+    Mapper -- "text · tool · status events" --> Routes
+    Routes -- "SSE frames" --> Chat
+    M --> Watch
+    Watch -- "memory events → live refresh" --> Routes
+    M -- "GET /api/memory/file" --> Panel
+    B -. “loaded at session start” .-> Loop
+    S -. “loaded on demand” .-> Loop

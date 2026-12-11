@@ -78,6 +78,11 @@ flowchart LR
     S -. “loaded on demand” .-> Loop
 ```
 
+A static render of the same diagram lives at
+[`docs/architecture.png`](docs/architecture.png) (source:
+[`docs/architecture.mmd`](docs/architecture.mmd)) — for contexts that don't
+render Mermaid.
+
 ### The life of a research question
 
 1. **Send** — `POST /api/chat` opens an SSE stream; the prompt enters a
